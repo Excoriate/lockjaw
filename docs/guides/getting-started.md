@@ -128,3 +128,10 @@ for a shorter total budget and `--no-cache` for sensitive temporary sessions.
 `lockjaw cache path` locates cached source bytes. `lockjaw cache prune` removes
 cached Lockjaw inputs. A warm run still checks inventory and revisions. The
 cache does not freeze remote permissions or prior findings.
+
+## Check an installation after an update
+
+Run `lockjaw version` and compare the suffix to the reviewed revision.
+The Go module proxy can briefly return an older commit for `@main`. To
+install the revision you reviewed, use its full commit SHA as described
+in [Choose a revision](#choose-a-revision).

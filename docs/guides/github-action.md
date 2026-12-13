@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Excoriate/lockjaw@db8658c0708e7040dc70955f209862c0ed4723a6
+      - uses: Excoriate/lockjaw@853885b2f41060d8e174aefb943beca6871b279c
         id: scan
         with:
           format: json
@@ -43,7 +43,7 @@ on a trusted branch, replace the scan step with the following example.
 Replace the target names with your own and keep only the credentials you need.
 
 ```yaml
-- uses: Excoriate/lockjaw@db8658c0708e7040dc70955f209862c0ed4723a6
+- uses: Excoriate/lockjaw@853885b2f41060d8e174aefb943beca6871b279c
   id: scan
   with:
     targets: |
@@ -90,3 +90,32 @@ For code scanning, choose SARIF and pass only the new report to a separate
 upload job with `security-events: write`. The output path is local to the
 scan job, so transfer the file explicitly. Review who can read the report
 before retaining it. It can identify private repositories and file paths.
+
+## What the repository tests
+
+[The Action contract](../../.github/workflows/action.yml) runs the composite
+Action directly from the checkout on Linux. It checks three outcomes.
+
+| Scan | Expected result |
+| --- | --- |
+| `examples/pinned` | Success, no findings, exit 0 |
+| `examples/harbor` | Failed step, six HIGH findings, exit 1 and a new file under the runner’s temporary directory |
+| Lockjaw’s entire checkout | Failed step, exit 4, a parse gap for the deliberately unfinished Terraform file and the loose Harbor version |
+
+Only the two expected failures use `continue-on-error`. The next step checks
+the original outcome, output values and report. An unexpected success also
+fails this test. Keep that test pattern out of your deployment gate.
+
+The [public installation workflow](../../.github/workflows/install.yml) calls
+the pinned Action without checking out Lockjaw. It creates a separate project
+with a floating version and verifies that the Action reports the caller’s file.
+
+## Troubleshooting
+
+- **No output path.** Check the Go setup and build steps. Use an Ubuntu runner
+  with Bash and outbound access to GitHub and the Go module proxy.
+- **Exit 4 on a checkout.** Check `coverage[].gaps` in JSON. A checkout alone
+  cannot establish what an external template contains. Use a remote target
+  in a trusted workflow to follow references the token can read.
+- **Exit 5.** Choose a new filename under `runner.temp` or omit `output` to
+  let Lockjaw create a private directory. The Action preserves existing files.

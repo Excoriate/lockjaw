@@ -88,7 +88,20 @@ Use `--no-cache` to avoid saving those inputs.
 **GitHub Actions.** The [composite action](docs/guides/github-action.md)
 scans a checkout, enforces the gate and leaves a report on the runner.
 The guide includes a workflow pinned to a full commit and shows how to
-read its outputs when the gate fails.
+read its outputs when the gate fails. Add this step after checkout on an
+Ubuntu runner with `contents: read` permission.
+
+```yaml
+- uses: Excoriate/lockjaw@853885b2f41060d8e174aefb943beca6871b279c
+  with:
+    targets: .
+    fail-on: high
+    format: json
+```
+
+[See Lockjaw audit its own checkout](https://github.com/Excoriate/lockjaw/actions/workflows/action.yml).
+The test checks the report even when our deliberately incomplete example
+makes the scan fail.
 
 **Agents.** Run `lockjaw skills list` to see the built-in audit and triage
 skills. [Install them](docs/guides/agents.md) to let an agent run a scoped

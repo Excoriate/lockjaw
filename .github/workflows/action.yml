@@ -1,0 +1,85 @@
+name: Action contract
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-contract-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scan:
+    name: Audit the checkout
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require a complete scan of the pinned example
+        id: clean
+        uses: ./
+        with:
+          targets: examples/pinned
+          format: json
+      - name: Verify the clean result
+        env:
+          REPORT: ${{ steps.clean.outputs.path }}
+          CODE: ${{ steps.clean.outputs.exit-code }}
+          PUBLISHED: ${{ steps.clean.outputs.published }}
+        run: |
+          test "$PUBLISHED" = true
+          test "$CODE" = 0
+          jq -e '.summary.coverage_complete and .summary.exit_code == 0 and (.findings | length == 0)' "$REPORT"
+
+      # These scans must fail. Check the original outcome and the report.
+      - name: Exercise the default gate on Harbor
+        id: gate
+        uses: ./
+        continue-on-error: true
+        with:
+          targets: examples/harbor
+          format: json
+          output: ${{ runner.temp }}/harbor.json
+      - name: Require a gate failure and a fresh report
+        env:
+          OUTCOME: ${{ steps.gate.outcome }}
+          REPORT: ${{ steps.gate.outputs.path }}
+          CODE: ${{ steps.gate.outputs.exit-code }}
+          PUBLISHED: ${{ steps.gate.outputs.published }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$CODE" = 1
+          test "$PUBLISHED" = true
+          test "$REPORT" = "$RUNNER_TEMP/harbor.json"
+          jq -e '.summary.coverage_complete and .summary.exit_code == 1 and .summary.by_severity.HIGH == 6' "$REPORT"
+
+      - name: Scan Lockjaw including its incomplete fixtures
+        id: checkout
+        uses: ./
+        continue-on-error: true
+        with:
+          format: json
+      - name: Require incomplete coverage and verify the evidence
+        env:
+          OUTCOME: ${{ steps.checkout.outcome }}
+          REPORT: ${{ steps.checkout.outputs.path }}
+          CODE: ${{ steps.checkout.outputs.exit-code }}
+          PUBLISHED: ${{ steps.checkout.outputs.published }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$CODE" = 4
+          test "$PUBLISHED" = true
+          jq -e '
+            .summary.exit_code == 4 and (.summary.coverage_complete | not) and
+            any(.coverage[].gaps[]; .kind == "parse" and .path == "examples/incomplete/unfinished.tf") and
+            any(.findings[]; .path == "examples/harbor/.terraform-version" and .rule == "LJ-CORE-003") and
+            all(.findings[]; .severity != "HIGH" or (.path | startswith("examples/")))
+          ' "$REPORT"
