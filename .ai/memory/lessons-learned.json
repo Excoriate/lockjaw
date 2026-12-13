@@ -1,0 +1,16 @@
+[
+  {
+    "id": "LL-001",
+    "scope": ["internal/policy/**", "internal/scan/**", "internal/registry/**", "internal/source/**", "internal/cli/**", "verification/**"],
+    "category": "error-pattern",
+    "severity": "high",
+    "confidence": "validated",
+    "summary": "Visible findings alone cannot determine scan success.",
+    "root_cause": "Coverage is computed independently of severity. See Complete and Exit in internal/policy/decision.go.",
+    "fix": "Compare the hosted and incomplete fixtures. Check coverage rows and process status separately in regression tests.",
+    "references": ["verification/outcome_test.go", "internal/scan/scan_test.go", "examples/README.md", "verification/correspondence.md"],
+    "added": "2026-12-13",
+    "last_validated": "2026-12-13",
+    "task_origin": "public scanner coverage fixtures"
+  }
+]

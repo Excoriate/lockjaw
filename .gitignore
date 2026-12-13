@@ -12,3 +12,19 @@
 .DS_Store
 __pycache__/
 .venv/
+
+# Keep agent workspaces, client leases and local evidence private.
+/.ai/*.txt
+/.ai/*.xml
+/.ai/*.md
+/.ai/tasks/
+/.ai/runtime/
+/.ai/harness/context/repomix-*
+/.ai/harness/agent-registry.tsv
+/.ai/harness/state/verification-*
+!/.ai/harness/
+!/.ai/memory/
+
+!/.ai/harness/context/REPOMIX-HANDOFF.md
+/.ai/harness/hooks/agent-registry.sh
+/.ai/harness/state/rule-load-plan.json
