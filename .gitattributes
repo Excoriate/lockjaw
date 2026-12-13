@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.gif binary
+*.png binary
+*.zip binary
+*.gz binary
+go.sum linguist-generated=true

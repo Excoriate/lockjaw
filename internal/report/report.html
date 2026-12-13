@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Terraform pinning audit · lockjaw · {{text .GeneratedAt}}</title>
+<style>
+:root {
+  --ink:#101c26; --soft:#192934; --paper:#f6f7f4; --muted:#51626d; --line:#d4dcd9;
+  --teal:#6ce4ca; --gold:#ffc56d; --coral:#ff9284;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace
+}
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.5 system-ui,sans-serif; overflow-wrap:anywhere }
+body:not(.js) .tools { display:none }
+a { color:inherit; text-underline-offset:.25em }
+button,input { font:inherit; color:inherit }
+button,summary { cursor:pointer }
+button { border:0; background:none; padding:0 }
+:focus-visible { outline:3px solid #0da594; outline-offset:3px }
+.wrap { width:min(1136px,91vw); margin:auto }
+header { background:var(--ink); color:#f6f8f6; padding:24px 0 34px }
+.brand,.line,.controls,footer { display:flex; align-items:center; justify-content:space-between; gap:1em; flex-wrap:wrap }
+.brand { color:#b8c5cb; font:13px var(--mono) }
+.brand b { display:flex; align-items:center; gap:10px; font-size:21px; color:#fff; letter-spacing:-.05em }
+svg { color:var(--gold) }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(32px,4.4vw,55px); letter-spacing:-.035em; font-weight:650; line-height:1.15 }
+h2 { font-size:25px; letter-spacing:-.035em; font-weight:650 }
+.hero { margin:40px 0 28px }
+.hero p { margin-top:10px; color:#bdcacf; font:14px/1.6 var(--mono) }
+.status { border-left:3px solid currentColor; padding-left:16px; color:var(--gold) }
+.status strong { display:block; font-size:20px; letter-spacing:-.02em }
+.status small { font:14px var(--mono); color:white }
+.complete { color:var(--teal) }
+.cards { display:grid; grid-template-columns:repeat(4,1fr); gap:8px }
+.cards button { text-align:left; background:var(--soft); border-radius:5px; padding:14px 20px; border-bottom:3px solid transparent }
+.cards button:is(:hover,[aria-pressed=true]) { border-color:currentColor; background:#243947 }
+.cards button[aria-pressed=true] span::after { content:" ✓" }
+.cards span,.badge,dt,.kicker,th { font:600 12px/1.4 var(--mono); letter-spacing:.075em; text-transform:uppercase }
+.cards strong { color:white; display:block; font:500 35px/1.35 var(--mono); letter-spacing:-.04em }
+.high { color:var(--coral) } .medium { color:var(--gold) } .low { color:var(--teal) } .info { color:#afc4ef }
+section { margin:32px 0 48px; scroll-margin-top:16px }
+.controls { margin:16px 0; gap:14px }
+input { flex:1; min-width:min(100%,290px); max-width:540px; background:white; padding:10px 14px; border:1px solid #aebdbd; border-radius:5px }
+input::placeholder { color:var(--muted) }
+.controls button,main a { color:#00685d; font-weight:600; font-size:14px }
+.controls button:hover { text-decoration:underline }
+small,#count,footer,section>p { color:var(--muted); font-size:14px }
+#count { font:14px var(--mono) }
+.list,table { border:1px solid var(--line); background:white; border-radius:6px; overflow:hidden }
+.list:has(details):not(:has(details:not([hidden]))) { display:none }
+details+details { border-top:1px solid var(--line) }
+summary { display:grid; grid-template-columns:85px minmax(0,1.3fr) minmax(0,2fr) 18px; gap:14px; align-items:center; padding:17px 20px; list-style:none }
+summary::-webkit-details-marker { display:none }
+summary:hover { background:#f6f9f8 }
+summary::after { content:"+"; color:#32685f; font:22px var(--mono); text-align:center }
+[open] summary::after { content:"−" }
+summary b { font-size:15px; font-weight:600; display:block }
+code,summary small { font:13px/1.55 var(--mono) }
+summary small { display:block; margin-top:3px }
+.badge { padding:4px 7px; border-radius:4px; width:fit-content }
+.HIGH,.issue { background:#ffe5df; color:#902c17 }
+.MEDIUM { background:#fff0d4; color:#805000 }
+.LOW,.ok { background:#dbf5ec; color:#066552 }
+.INFO { background:#e3edff; color:#334e80 }
+.inside { margin:0 20px 20px 119px; padding-top:14px; border-top:1px dashed var(--line) }
+@media screen and (min-width:940px) { .inside { display:grid; grid-template-columns:1.2fr 1fr; gap:28px; align-items:start } }
+dl { margin:0; display:grid; grid-template-columns:120px minmax(0,1fr); gap:6px }
+dt { color:var(--muted); padding-top:3px }
+dd { margin:0; white-space:pre-wrap }
+.fix { hyphens:none; background:#edf8f3; margin-top:15px; padding:14px 18px; border-left:3px solid #028673 }
+.fix b { display:block; color:#086353; margin-bottom:4px }
+@media screen and (min-width:940px) { .fix { margin-top:0 } }
+#empty { padding:24px 0 }
+.targets { list-style:none; margin:18px 0; padding:0 }
+.targets li { margin:10px 0 }
+.targets b,.targets small { display:block }
+table { width:100%; table-layout:fixed; border-spacing:0; text-align:left; font-size:14px }
+th,td { vertical-align:top; padding:12px }
+th { background:#e7eeeb; color:#314d4c }
+th:first-child { width:30% } th:nth-child(2),th:nth-child(3) { width:16% }
+td { border-top:1px solid var(--line) }
+td small { display:block }
+footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 var(--mono) }
+@media screen and (max-width:760px) {
+  header { padding:18px 0 22px }
+  .hero { margin:26px 0 22px }
+  .cards { grid-template-columns:repeat(2,1fr) }
+  .cards button { padding:9px 13px }
+  .cards strong { font-size:26px }
+  summary { grid-template-columns:1fr 22px; gap:8px; padding:15px }
+  summary>* { grid-column:1 } summary::after { grid-area:1/2 }
+  .inside { margin:0 15px 15px }
+  dl { display:block } dt { margin-top:10px }
+  table,tbody,tr,td { display:block }
+  thead { position:absolute; clip-path:inset(100%) }
+  tr { padding:12px } tr+tr { border-top:1px solid var(--line) }
+  td { padding:2px; border:0 }
+  td:nth-child(2)::before { content:"Read · " } td:nth-child(3)::before { content:"Analysis · " }
+}
+@media print {
+  html,body,header,.cards button { background:white }
+  * { color:black!important; box-shadow:none!important }
+  header,.hero,section { margin:0; padding:8px 0 }
+  h1 { font-size:25px }
+  .wrap { width:100% }
+  .tools,summary::after { display:none }
+  body { font-size:10pt; line-height:1.35 }
+  .cards button { padding:2px }
+  .cards strong { font-size:16pt }
+  summary { grid-template-columns:70px minmax(0,1.3fr) minmax(0,2fr); gap:8px; padding:8px }
+  summary b { font-size:10pt }
+  code,summary small,dt,.badge,th,td { font-size:9pt }
+  dl { gap:3px; grid-template-columns:100px minmax(0,1fr) }
+  dt { padding-top:0 }
+  .fix { margin-top:6px; padding:6px 12px }
+  .fix b { display:inline; margin-right:1em }
+  section a { display:none }
+  .inside { margin:0 8px 12px 8px }
+  details, tr { break-inside:avoid }
+  details::details-content { content-visibility:visible }
+  .list,table { overflow:visible }
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand">
+    <b><svg width="26" height="28" viewBox="0 0 26 28" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+      <path d="M5 10V9a8 8 0 0 1 16 0v1M2 12h22v13H2zM9 12v5m8-5v5m-4 3v5"/>
+    </svg>lockjaw</b>
+    <time>{{text .GeneratedAt}}</time>
+  </div>
+  <div class="line hero">
+    <div><h1>Terraform pinning audit</h1>
+      <p>{{len .Targets}} target{{if ne (len .Targets) 1}}s{{end}} · {{len .Coverage}} repositor{{if eq (len .Coverage) 1}}y{{else}}ies{{end}} · {{total .Summary}} finding{{if ne (total .Summary) 1}}s{{end}}</p></div>
+    <div class="status {{if .Summary.CoverageComplete}}complete{{end}}">
+      <strong><a href="#coverage">Coverage {{if .Summary.CoverageComplete}}complete{{else}}incomplete{{end}}</a></strong>
+      <small>Gate {{text .Summary.Gate}} · {{.Summary.Gating}} gating · exit {{.Summary.ExitCode}}</small>
+    </div>
+  </div>
+  <div class="cards" role="group" aria-label="Filter findings by severity">
+    {{range $k := severities}}<button type="button" class="{{lower $k}}" aria-pressed="false" value="{{$k}}" disabled>
+      <span>{{$k}}</span><strong>{{index $.Summary.BySeverity $k}}</strong>
+    </button>{{end}}
+  </div>
+</div></header>
+<main class="wrap">
+  <section id="findings">
+    <div class="line"><h2>Findings</h2><output id="count" aria-live="polite">{{len .Findings}} of {{total .Summary}}</output></div>
+    {{if ne (len .Findings) (total .Summary)}}<p>This file contains a selection. Counts and coverage describe the full scan.</p>{{end}}
+    <div class="controls tools">
+      <input type="search" aria-label="Search repository, path or rule" placeholder="Search repository, path or rule">
+      <button id="clear" type="button">Clear filters</button>
+      <button id="expand" type="button">Expand all</button>
+      <button id="print" type="button">Print</button>
+    </div>
+    <p id="empty" {{if .Findings}}hidden{{end}}>{{if .Findings}}No matches. Clear filters to see all findings in this file.{{else}}No findings in this selection. Check coverage below.{{end}}</p>
+    {{if .Findings}}<div class="list">
+    {{range $i,$f := .Findings}}
+      <details {{if eq $i 0}}open{{end}} data-search="{{text .Repo.Label}}&#10;{{text .Path}}&#10;{{text .Rule}}&#10;{{text .Name}}&#10;{{title .}}">
+        <summary>
+          <span class="badge {{severity .Severity}}">{{severity .Severity}}</span>
+          <span><b>{{text .Repo.Display}}</b><small>{{where .Path .Line}}</small></span>
+          <span><b>{{if and .Evidence (lt (len .Evidence) 100)}}{{text .Evidence}}{{else}}{{title .}}{{end}}</b><small>{{text .Rule}} · {{text .Disposition}}{{if .Preview}} · preview{{end}}{{if .Partial}} · partial read{{end}}</small></span>
+        </summary>
+        <div class="inside">
+          <dl>
+            <dt>Subject</dt><dd><code>{{text .Subject}}</code></dd>
+            {{range $k,$v:=exposure .}}<dt>{{text $k}}</dt><dd><code>{{text $v}}</code></dd>{{end}}
+            {{if and .Evidence (lt (len .Evidence) 100)}}<dt>Rule</dt><dd><code>{{text .Name}}</code></dd>{{else}}{{with .Evidence}}<dt>Evidence</dt><dd><code>{{text .}}</code></dd>{{end}}{{end}}
+            {{with .Suppression}}<dt>Policy</dt><dd>{{text .Source}} · {{text .Owner}} · expires {{text .Expires}} · {{text .Reason}}</dd>{{end}}
+          </dl>
+          <p class="fix"><b>Fix</b>{{text .Fix}}</p>
+        </div>
+      </details>
+    {{end}}
+    </div>{{end}}
+  </section>
+  <section id="coverage">
+    <div class="line"><h2>Coverage</h2><a href="#findings">Back to findings</a></div>
+    <ul class="targets">{{range .Targets}}
+      <li><b>{{text .Target}} · discovery {{text .Discovery}}{{with .Reason}} · {{text .}}{{end}}</b>
+        <small>{{text .InventoryBasis}} · {{.Repos.Discovered}} discovered · {{.Repos.Skipped}} skipped · {{.Repos.Judged}} judged{{with .Credential}} · {{text .}}{{end}}</small>
+      </li>{{end}}
+    </ul>
+    {{if .Coverage}}<table aria-label="Repository coverage">
+      <thead><tr><th>Repository</th><th>Read</th><th>Analysis</th><th>Notes</th></tr></thead>
+      <tbody>{{range .Coverage}}
+        <tr><td><b>{{text .Repo.Label}}</b>{{with .Commit}}<small><code>{{text .}}</code></small>{{end}}</td>
+          <td><span class="{{if eq .Read "complete"}}ok{{else if ne .Read "skipped"}}issue{{end}}">{{text .Read}}</span></td>
+          <td><span class="{{if eq .Analysis "incomplete"}}issue{{end}}">{{text .Analysis}}</span></td>
+          <td>{{text .Reason}}{{with .Recovered}}Recovered via {{text .}}{{end}}
+            {{range .Missing}}<div>Missing <code>{{text .}}</code></div>{{end}}
+            {{range .Gaps}}<div><code>{{where .Path .Line}}</code> {{text .Kind}} · {{text .Reason}}</div>{{end}}
+          </td>
+        </tr>{{end}}
+      </tbody>
+    </table>{{end}}
+  </section>
+</main>
+<footer class="wrap"><span>lockjaw {{text .LockjawVersion}} · rules {{text .RulesVersion}} · extractor {{text .ExtractorVersion}}</span>
+  <span>{{.Stats.Calls}} calls · {{.Stats.CacheHits}} cache hits · {{.Stats.DurationMS}} ms</span></footer>
+<script>
+const search = document.querySelector('input');
+const count = document.querySelector('#count');
+const empty = document.querySelector('#empty');
+const expand = document.querySelector('#expand');
+const cards = [...document.querySelectorAll('.cards button')];
+const rows = [...document.querySelectorAll('details')].map(node => ({
+  node, severity:node.querySelector('.badge').textContent,
+  text:node.dataset.search.toLowerCase()
+}));
+const total = count.textContent.split(' of ')[1];
+let severity = '';
+function labelExpand() {
+  const visible = rows.filter(r => !r.node.hidden);
+  expand.disabled = visible.length===0;
+  expand.textContent = visible.length && visible.every(r => r.node.open) ? 'Collapse all' : 'Expand all';
+}
+function filter() {
+  const q = search.value.toLowerCase();
+  let n = 0;
+  for (const row of rows) {
+    row.node.hidden = (severity!=='' && row.severity!==severity) || !row.text.includes(q);
+    if (!row.node.hidden) n++;
+  }
+  for (const card of cards) card.setAttribute('aria-pressed',String(card.value===severity));
+  count.textContent = n+' of '+total;
+  empty.hidden = n>0;
+  labelExpand();
+}
+for (const card of cards) {
+  card.disabled = false;
+  card.onclick = () => { severity = card.value===severity ? '' : card.value; filter(); };
+}
+search.oninput = filter;
+document.querySelector('#clear').onclick = () => { search.value=''; severity=''; filter(); search.focus(); };
+expand.onclick = () => {
+  const open = rows.some(r => !r.node.hidden && !r.node.open);
+  for (const row of rows) if (!row.node.hidden) row.node.open=open;
+};
+let queued = false;
+document.addEventListener('toggle', () => {
+  if (!queued) requestAnimationFrame(() => { labelExpand(); queued=false; });
+  queued=true;
+},true);
+document.querySelector('#print').onclick = () => window.print();
+let folded = [];
+window.onbeforeprint = () => {
+  folded=rows.filter(r => !r.node.hidden && !r.node.open);
+  for (const r of folded) r.node.open=true;
+};
+window.onafterprint = () => { for (const r of folded) r.node.open=false; };
+document.body.classList.add('js');
+filter();
+</script>
+</body>
+</html>

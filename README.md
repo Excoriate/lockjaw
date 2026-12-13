@@ -1,0 +1,104 @@
+# Lockjaw
+
+**What can change the next time CI runs `terraform init`?**
+
+Lockjaw traces version constraints, provider locks, shared workflows and container
+images back to the jobs that use them. Platform teams can check a working tree
+offline or audit repositories across GitHub and Azure DevOps from one terminal.
+
+**Source preview** · [First scan](docs/guides/getting-started.md) · [Incident review](docs/guides/incident-response.md) · [Verification](verification/README.md) · [MIT](LICENSE)
+
+```sh
+lockjaw scan .
+```
+
+![Lockjaw opens an upgrade finding, searches provider rules, checks coverage and exports an HTML report.](docs/assets/harbor.gif)
+
+In this example, a workflow runs `terraform init -upgrade`. Select the finding to
+see which directory it touches, where the version came from and what to change.
+Press **c** to see what Lockjaw could read. The gate stays visible even when
+you filter the list down to one finding.
+
+## Install
+
+Choose one method. Each builds from source. Homebrew supplies the build
+toolchain. The other two need Go 1.27 or newer.
+
+```sh
+brew install Excoriate/tap/lockjaw
+```
+
+```sh
+go install github.com/Excoriate/lockjaw/cmd/lockjaw@main
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Excoriate/lockjaw/main/install.sh -o install-lockjaw.sh
+sh install-lockjaw.sh
+```
+
+The script installs to `~/.local/bin`. Inspect it before running. For a
+repeatable build, [choose a revision](docs/guides/getting-started.md#choose-a-revision).
+Once installed, local scans need no account, checkout helper or Terraform binary.
+
+## Run once, share the result
+
+```sh
+lockjaw scan . -f json -o review.json
+lockjaw view review.json -f html -o review.html
+```
+
+Open `review.html` in a browser to search, filter and print the report offline.
+Keep the JSON to reopen the terminal view or export YAML, CSV, Markdown or SARIF.
+Both commands return the scan outcome. **Exit 1** means the gate failed.
+**Exit 4** means some coverage is missing. Both can produce useful reports.
+
+For remote scans, supply just the token for the selected service through your
+environment. Use a read-only token and replace the example names with your own.
+
+| With this variable | Try this command |
+| --- | --- |
+| `ADO_TOKEN` | `lockjaw scan ado:contoso/Platform` |
+| `GITHUB_TOKEN` | `lockjaw scan gh:acme/infra` |
+| Both | `lockjaw scan ado:contoso gh:acme -v -f html -o fleet.html` |
+
+Discovery reflects the token's visibility. Use [an expected inventory](docs/guides/getting-started.md#check-what-was-read)
+to catch a missing repository. Remote scans read source into a private local cache.
+Use `--no-cache` to avoid saving those inputs.
+
+## What gets checked
+
+| Question | Evidence |
+| --- | --- |
+| Could the CLI or provider change? | Version files, installers, HCL, lock files, ignore rules and init arguments |
+| Which job could pick it up? | GitHub Actions, reusable workflows, Azure Pipelines, variable templates and shared repositories |
+| What else can drift? | Terraform modules, Docker stages, service images, Compose, tool downloads and update automation |
+| Which code needs manual review? | Incomplete reads, unsupported expressions, missing references and possible HCP Terraform use |
+
+Run `lockjaw rules` for the installed catalog or `lockjaw explain LJ-PROV-006`
+to inspect a rule. Lockjaw reads configuration without executing the scanned
+code. It cannot establish which bytes ran in a historical build or whether a
+tenant was affected by [HCSEC-2026-64](https://discuss.hashicorp.com/t/78844).
+
+## Where it fits
+
+| Tool | Use it to |
+| --- | --- |
+| [Terraform dependency lock file](https://developer.hashicorp.com/terraform/language/files/dependency-lock) | Record selected provider versions and checksums |
+| [Renovate](https://docs.renovatebot.com/modules/manager/terraform/) | Propose Terraform dependency updates |
+| [TFLint](https://github.com/terraform-linters/tflint) | Lint Terraform with language and provider rules |
+| [Checkov](https://www.checkov.io/5.Policy%20Index/terraform.html) and [Trivy](https://trivy.dev/docs/latest/scanner/misconfiguration/) | Check infrastructure definitions against security policies |
+| [OpenSSF Scorecard](https://github.com/ossf/scorecard/blob/main/docs/checks.md#pinned-dependencies) | Assess repository practices including pinned dependencies |
+| Lockjaw | Follow the path from an installer or lock to a CI job and report the evidence missing from that assessment |
+
+## Work on Lockjaw
+
+Run `just demo` to explore Harbor with the gate disabled, `just record` to
+rebuild the recording, or
+`just verify` for the local test and verification suites. Start with the
+[development guide](docs/guides/local-development.md). Read the
+[contribution guide](CONTRIBUTING.md) before proposing a rule and use
+[private reporting](SECURITY.md) for security issues.
+
+The preview supports workstation scans. [Release checks](docs/maintainers/release-process.md)
+track the remaining validation for a stable release.

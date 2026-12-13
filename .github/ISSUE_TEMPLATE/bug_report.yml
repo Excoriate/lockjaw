@@ -1,0 +1,26 @@
+name: Incorrect result or CLI problem
+description: Share a minimal synthetic example with the expected and observed behavior.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove tokens and private identifiers. Report security issues through the Security tab.
+  - type: input
+    id: version
+    attributes:
+      label: Lockjaw version and platform
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: What command and sample files reproduce the issue?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened and what did you expect?
+      description: Include the exit status, coverage and rule ID if applicable.
+    validations:
+      required: true

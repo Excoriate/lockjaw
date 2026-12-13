@@ -1,0 +1,17 @@
+name: Suggest a change
+description: Describe the decision you need to make with Lockjaw.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to decide?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: What would a useful result look like?
+      description: Use a small synthetic example and include any case that should stay quiet.
+    validations:
+      required: true

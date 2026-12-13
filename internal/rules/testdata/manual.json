@@ -1,0 +1,24 @@
+{
+  "files": {
+    "ci.yml": "resources:\n  repositories:\n  - repository: shared\n    name: infra/templates\n    ref: refs/tags/v1\nsteps:\n- template: init.yml@shared",
+    "main.tf": "terraform {\n required_providers {\n  random = { version = \"~> 3.0\" }\n }\n}"
+  },
+  "target": {
+    "init.yml": "parameters:\n- name: terraformVersion\n  type: string\nsteps:\n- script: terraform init"
+  },
+  "expected": [
+    "ci.yml TMPL-001 acme/infra/templates@refs/tags/v1 MEDIUM",
+    "ci.yml TMPL-002 acme/infra/templates/init.yml@refs/tags/v1 default/. HIGH",
+    "ci.yml TMPL-006 acme/infra/templates/init.yml@refs/tags/v1 default/. MEDIUM",
+    "ci.yml CORE-009 default/. MEDIUM",
+    "ci.yml META-003 TF_CLI_ARGS INFO",
+    "main.tf CORE-007 . MEDIUM",
+    "main.tf PROV-001 registry.terraform.io/hashicorp/random HIGH",
+    "main.tf PROV-002 . HIGH"
+  ],
+  "reverse": [
+    "init.yml PROV-009 default MEDIUM",
+    "init.yml CORE-004 default/. HIGH",
+    "init.yml META-003 TF_CLI_ARGS INFO"
+  ]
+}

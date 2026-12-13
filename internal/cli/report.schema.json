@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Excoriate/lockjaw/blob/main/internal/cli/report.schema.json",
+  "title": "Lockjaw report v1",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "lockjaw/report/v1"
+    },
+    "lockjaw_version": {
+      "type": "string"
+    },
+    "rules_version": {
+      "type": "string"
+    },
+    "extractor_version": {
+      "type": "string"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "fail_on": {
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "none"
+          ]
+        },
+        "allow_partial": {
+          "type": "boolean"
+        },
+        "preview": {
+          "type": "boolean"
+        },
+        "trust_repo_suppressions": {
+          "type": "boolean"
+        },
+        "compromise_window": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fail_on",
+        "allow_partial",
+        "preview",
+        "trust_repo_suppressions"
+      ]
+    },
+    "targets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/target"
+      }
+    },
+    "coverage": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/coverage"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "by_severity": {
+          "type": "object",
+          "properties": {
+            "HIGH": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "MEDIUM": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "LOW": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "INFO": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "INFO"
+          ]
+        },
+        "coverage_complete": {
+          "type": "boolean"
+        },
+        "gate": {
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "none"
+          ]
+        },
+        "gating": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "exit_code": {
+          "enum": [
+            0,
+            1,
+            3,
+            4,
+            130
+          ]
+        }
+      },
+      "required": [
+        "by_severity",
+        "coverage_complete",
+        "gate",
+        "gating",
+        "exit_code"
+      ]
+    },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cache_hits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "calls",
+        "bytes",
+        "cache_hits",
+        "retries",
+        "duration_ms"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "lockjaw_version",
+    "rules_version",
+    "extractor_version",
+    "generated_at",
+    "options",
+    "targets",
+    "coverage",
+    "findings",
+    "summary",
+    "stats"
+  ],
+  "$defs": {
+    "repo": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "enum": [
+            "local",
+            "gh",
+            "ado"
+          ]
+        },
+        "org": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "org",
+        "project",
+        "id",
+        "name"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string"
+        },
+        "discovery": {
+          "enum": [
+            "complete",
+            "incomplete",
+            "failed"
+          ]
+        },
+        "inventory_basis": {
+          "enum": [
+            "credential-visible",
+            "supplied",
+            "working-tree"
+          ]
+        },
+        "repos": {
+          "type": "object",
+          "properties": {
+            "judged": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "skipped": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "discovered": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "judged",
+            "skipped",
+            "discovered"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "credential": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "discovery",
+        "inventory_basis",
+        "repos"
+      ]
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string"
+        },
+        "repo": {
+          "$ref": "#/$defs/repo"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "read": {
+          "enum": [
+            "complete",
+            "partial",
+            "failed",
+            "skipped"
+          ]
+        },
+        "analysis": {
+          "enum": [
+            "complete",
+            "incomplete",
+            "not-applicable"
+          ]
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "reason"
+            ]
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "recovered": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "repo",
+        "commit",
+        "read",
+        "analysis",
+        "gaps"
+      ]
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string",
+          "pattern": "^LJ-[A-Z]+-[0-9]{3}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "HIGH",
+            "MEDIUM",
+            "LOW",
+            "INFO"
+          ]
+        },
+        "preview": {
+          "type": "boolean"
+        },
+        "repo": {
+          "$ref": "#/$defs/repo"
+        },
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "subject": {
+          "type": "string"
+        },
+        "exposure": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "fix": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "disposition": {
+          "enum": [
+            "reported",
+            "gating",
+            "accepted",
+            "suppressed",
+            "suppressed-untrusted",
+            "expired"
+          ]
+        },
+        "suppression": {
+          "type": "object",
+          "properties": {
+            "rule": {
+              "type": "string"
+            },
+            "repo": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "owner": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "expires": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          "required": [
+            "rule",
+            "source",
+            "owner",
+            "reason",
+            "expires"
+          ]
+        }
+      },
+      "required": [
+        "rule",
+        "name",
+        "severity",
+        "preview",
+        "repo",
+        "path",
+        "line",
+        "subject",
+        "exposure",
+        "evidence",
+        "fix",
+        "fingerprint",
+        "partial",
+        "disposition"
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+/bin/
+/dist/
+.coverage*
+/verification/evidence/
+/.tools/
+/.reports/
+/lockjaw
+/lockjaw.exe
+*.test
+.env
+.env.*
+.DS_Store
+__pycache__/
+.venv/

@@ -1,0 +1,21 @@
+{
+  "files": {
+    "infra/main.tf": "terraform {\n  backend \"local\" {}\n  required_version = \"1.2.3\"\n  required_providers {\n    aws = { source = \"hashicorp/aws\", version = \">= 4.0\" }\n  }\n}",
+    "infra/.terraform.lock.hcl": "provider \"registry.terraform.io/hashicorp/random\" { version = \"3.6.1\" }",
+    "infra/.gitignore": "!.terraform.lock.hcl",
+    "live/terragrunt.hcl": "terraform { source = \"tfr:///acme/live/aws?version=1.0.0\" }",
+    ".gitignore": "infra/.terraform*\n",
+    "ci.yml": "parameters:\n- name: opentofuVersion\n  default: latest\njobs:\n- job: first\n  steps:\n  - task: TerraformInstaller@1\n    inputs: {terraformVersion: 1.2.3}\n  - bash: terraform init -lockfile=readonly\n    workingDirectory: infra\n- job: second\n  steps:\n  - bash: terraform init\n    workingDirectory: infra",
+    "Dockerfile": "FROM builder"
+  },
+  "expected": [
+    "infra/main.tf PROV-001 registry.terraform.io/hashicorp/aws HIGH",
+    "ci.yml PROV-007 first/infra HIGH",
+    "ci.yml PROV-007 second/infra HIGH",
+    "ci.yml CORE-002 opentofu HIGH",
+    "ci.yml CORE-004 second/infra HIGH",
+    "ci.yml META-003 TF_CLI_ARGS INFO",
+    "live/terragrunt.hcl PROV-004 live HIGH",
+    "Dockerfile IMG-001 builder HIGH"
+  ]
+}

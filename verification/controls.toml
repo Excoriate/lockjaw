@@ -1,0 +1,264 @@
+# Mutations apply to disposable copies of the subject. The corresponding
+# invariant or Go test must report the named defect. Each law also has a
+# valid neighbor to guard against a verifier that rejects everything.
+
+[[control]]
+id = "missing-failed-repository"
+obligation = "scan-outcome"
+property = "EveryRow"
+expect_outcome = "violated"
+expect_signature = "Invariant EveryRow is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "LET recorded == Repos", replace = "LET recorded == {r \\in Repos : rows[r].stage # \"failed\"}"}]
+
+[[control]]
+id = "lost-partial-marker"
+obligation = "scan-outcome"
+property = "EveryRow"
+expect_outcome = "violated"
+expect_signature = "Invariant EveryRow is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "partial |-> row.finding # \"none\"", replace = "partial |-> FALSE"}]
+
+[[control]]
+id = "one-of-two-paths-is-complete"
+obligation = "scan-outcome"
+property = "CoverageHonest"
+expect_outcome = "violated"
+expect_signature = "Invariant CoverageHonest is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "c.read = \"complete\" /\\ c.analysis", replace = "c.read \\in {\"complete\", \"partial\"} /\\ c.analysis"}]
+
+[[control]]
+id = "silent-end-of-list"
+obligation = "scan-outcome"
+property = "CoverageHonest"
+expect_outcome = "violated"
+expect_signature = "Invariant CoverageHonest is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "complete == discovery = \"complete\"", replace = "complete == TRUE"}]
+
+[[control]]
+id = "deadline-waived"
+obligation = "scan-outcome"
+property = "TrustPolicy"
+expect_outcome = "violated"
+expect_signature = "Invariant TrustPolicy is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "IF f = \"deadline\" THEN \"expired\"", replace = "IF f = \"deadline\" THEN \"accepted\""}]
+
+[[control]]
+id = "finding-beats-gap"
+obligation = "scan-outcome"
+property = "Precedence"
+expect_outcome = "violated"
+expect_signature = "Invariant Precedence is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "~complete /\\ ~partialOK THEN 4", replace = "~complete /\\ ~partialOK /\\ blocked = {} THEN 4"}]
+
+[[control]]
+id = "partial-opt-in-ignored"
+obligation = "scan-outcome"
+property = "Precedence"
+expect_outcome = "violated"
+expect_signature = "Invariant Precedence is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "~complete /\\ ~partialOK THEN 4", replace = "~complete THEN 4"}]
+
+[[control]]
+id = "green-on-blocked"
+obligation = "scan-outcome"
+property = "NoFalseSuccess"
+expect_outcome = "violated"
+expect_signature = "Invariant NoFalseSuccess is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "THEN 5 ELSE report.code", replace = "THEN 5 ELSE IF phase' = \"delivered\" /\\ report.code = 1 THEN 0 ELSE report.code"}]
+
+[[control]]
+id = "late-signal-rewrites-status"
+obligation = "scan-outcome"
+property = "Publication"
+expect_outcome = "violated"
+expect_signature = "Invariant Publication is violated"
+edit = [{file = "verification/models/Outcome.tla", find = "THEN 5 ELSE report.code", replace = "THEN 5 ELSE IF late THEN 130 ELSE report.code"}]
+
+[[control]]
+id = "disable-full-read"
+obligation = "reach-complete"
+expect_outcome = "violated"
+expect_signature = "witness unreachable"
+edit = [{file = "verification/models/Outcome.tla", find = "n \\in 1..2", replace = "n \\in 1..1"}]
+
+[[control]]
+id = "disable-partial-read"
+obligation = "reach-partial"
+expect_outcome = "violated"
+expect_signature = "witness unreachable"
+edit = [{file = "verification/models/Outcome.tla", find = "n \\in 1..2", replace = "n \\in 2..2"}]
+
+[[control]]
+id = "ignore-first-interrupt"
+obligation = "reach-cancelled"
+expect_outcome = "violated"
+expect_signature = "witness unreachable"
+edit = [{file = "verification/models/Outcome.tla", find = "cancelled' = TRUE", replace = "cancelled' = FALSE"}]
+
+[[control]]
+id = "ignore-second-interrupt"
+obligation = "reach-abort"
+expect_outcome = "violated"
+expect_signature = "witness unreachable"
+edit = [{file = "verification/models/Outcome.tla", find = "/\\ IF cancelled\n       THEN", replace = "/\\ IF FALSE\n       THEN"}]
+
+[[control]]
+id = "assume-infallible-writes"
+obligation = "reach-delivery-failure"
+expect_outcome = "violated"
+expect_signature = "witness unreachable"
+edit = [{file = "verification/models/Outcome.tla", find = "\\in {\"delivered\", \"write-failed\"}", replace = "\\in {\"delivered\"}"}]
+
+[[control]]
+id = "single-repo-safety"
+obligation = "scan-outcome"
+expect_outcome = "satisfied"
+edit = [{file = "verification/models/Safety.cfg", find = "Repos = {1, 2}", replace = "Repos = {1}"}]
+
+[[control]]
+id = "single-repo-clean"
+obligation = "reach-complete"
+expect_outcome = "satisfied"
+edit = [{file = "verification/models/Clean.cfg", find = "Repos = {1, 2}", replace = "Repos = {1}"}]
+
+[[control]]
+id = "single-repo-partial"
+obligation = "reach-partial"
+expect_outcome = "satisfied"
+edit = [{file = "verification/models/Partial.cfg", find = "Repos = {1, 2}", replace = "Repos = {1}"}]
+
+[[control]]
+id = "single-repo-cancelled"
+obligation = "reach-cancelled"
+expect_outcome = "satisfied"
+edit = [{file = "verification/models/Cancelled.cfg", find = "Repos = {1, 2}", replace = "Repos = {1}"}]
+
+[[control]]
+id = "single-repo-abort"
+obligation = "reach-abort"
+expect_outcome = "satisfied"
+edit = [{file = "verification/models/Abort.cfg", find = "Repos = {1, 2}", replace = "Repos = {1}"}]
+
+[[control]]
+id = "single-repo-delivery"
+obligation = "reach-delivery-failure"
+expect_outcome = "satisfied"
+edit = [{file = "verification/models/Delivery.cfg", find = "Repos = {1, 2}", replace = "Repos = {1}"}]
+
+[[control]]
+id = "count-only-rows"
+obligation = "go-policy"
+property = "TestEmptyInventoryAndLostRows"
+expect_outcome = "violated"
+expect_signature = "lost row: coverage = true"
+edit = [{file = "internal/policy/decision.go", find = "if n != 0 {", replace = "if n < 0 {"}]
+
+[[control]]
+id = "accept-duplicate"
+obligation = "go-policy"
+property = "TestEmptyInventoryAndLostRows"
+expect_outcome = "violated"
+expect_signature = "duplicate substitution: coverage = true"
+edit = [{file = "internal/policy/decision.go", find = "c.Repo.ID != \"\" && seen[key]", replace = "false && seen[key]"}]
+
+[[control]]
+id = "ignore-analysis"
+obligation = "go-policy"
+property = "TestCoverageProduct"
+expect_outcome = "violated"
+expect_signature = "coverage product mismatch: got true"
+edit = [{file = "internal/policy/decision.go", find = "c.Read != \"complete\" || c.Analysis != \"complete\"", replace = "c.Read != \"complete\""}]
+
+[[control]]
+id = "ignore-missing-path"
+obligation = "go-policy"
+property = "TestCoverageProduct"
+expect_outcome = "violated"
+expect_signature = "coverage product mismatch: got true"
+edit = [{file = "internal/policy/decision.go", find = " || len(c.Missing) > 0", replace = ""}]
+
+[[control]]
+id = "ignore-parse-gap"
+obligation = "go-policy"
+property = "TestCoverageProduct"
+expect_outcome = "violated"
+expect_signature = "coverage product mismatch: got true"
+edit = [{file = "internal/policy/decision.go", find = " || len(c.Gaps) > 0", replace = ""}]
+
+[[control]]
+id = "allow-partial-overrides-gate"
+obligation = "go-policy"
+property = "TestPartialDeadlineAndCancellation"
+expect_outcome = "violated"
+expect_signature = "partial cancellation .*got 0"
+edit = [{file = "internal/policy/decision.go", find = "case gating:", replace = "case gating && !allowPartial:"}]
+
+[[control]]
+id = "write-overrides-cancel"
+obligation = "go-policy"
+property = "TestExitPrecedence"
+expect_outcome = "violated"
+expect_signature = "exit partition mismatch .*got 5"
+edit = [{file = "internal/policy/decision.go", find = "case cancelled:", replace = "case cancelled && !deliveryFailed:"}]
+
+[[control]]
+id = "usage-loses-to-auth"
+obligation = "go-policy"
+property = "TestExitPrecedence"
+expect_outcome = "violated"
+expect_signature = "exit partition mismatch .*got 3"
+edit = [{file = "internal/policy/decision.go", find = "case usage:", replace = "case usage && !authFailed:"}]
+
+[[control]]
+id = "threshold-exclusive"
+obligation = "go-policy"
+property = "TestDecisionProduct"
+expect_outcome = "violated"
+expect_signature = "decision matrix mismatch .*got reported"
+edit = [{file = "internal/policy/decision.go", find = "model.Rank(severity) < model.Rank(opts.FailOn)", replace = "model.Rank(severity) <= model.Rank(opts.FailOn)"}]
+
+[[control]]
+id = "trust-scanned-content"
+obligation = "go-policy"
+property = "TestTrustAndExpiry"
+expect_outcome = "violated"
+expect_signature = "trust boundary mismatch .*repository on 2026-02-28"
+edit = [{file = "internal/policy/acceptance.go", find = "consider(s.Value, p.Options.TrustRepoSuppressions)", replace = "consider(s.Value, true)"}]
+
+[[control]]
+id = "expire-at-midnight"
+obligation = "go-policy"
+property = "TestTrustAndExpiry"
+expect_outcome = "violated"
+expect_signature = "trust boundary mismatch .*config on 2026-03-01"
+edit = [{file = "internal/policy/acceptance.go", find = "s.Expires < p.Today", replace = "s.Expires <= p.Today"}]
+
+[[control]]
+id = "expired-behind-active"
+obligation = "go-policy"
+property = "TestPreviewBaselineAndDeadline"
+expect_outcome = "violated"
+expect_signature = "trusted deadline masked"
+edit = [{file = "internal/policy/decision.go", find = "case trustedExpired:", replace = "case trustedExpired && !trustedActive:"}]
+
+[[control]]
+id = "line-number-in-fingerprint"
+obligation = "go-policy"
+property = "TestPreviewBaselineAndDeadline"
+expect_outcome = "violated"
+expect_signature = "graduated preview at a different line lost equal-severity acceptance"
+edit = [{file = "internal/policy/acceptance.go", find = "[]string{f.Rule, f.Repo.Key(), f.Path, f.Subject}", replace = "[]any{f.Rule, f.Repo.Key(), f.Path, f.Subject, f.Line}"}]
+
+[[control]]
+id = "accept-escalation"
+obligation = "go-policy"
+property = "TestPreviewBaselineAndDeadline"
+expect_outcome = "violated"
+expect_signature = "severity escalation hid behind the baseline"
+edit = [{file = "internal/policy/decision.go", find = "model.Rank(severity) <= model.Rank(baselineSeverity)", replace = "true"}]
+
+[[control]]
+id = "equivalent-gate-order"
+obligation = "go-policy"
+expect_outcome = "satisfied"
+edit = [{file = "internal/policy/decision.go", find = "preview && !opts.Preview", replace = "!opts.Preview && preview"}]

@@ -1,0 +1,175 @@
+schema = "fv-obligations/1"
+evidence_dir = "verification/evidence"
+
+[[obligation]]
+id = "scan-outcome"
+required = true
+authority = "Lockjaw v1 software-design §§3.1–3.4 and architecture INV-1"
+law = "Incomplete evidence cannot produce a clean run without explicit partial opt-in. Preserve findings, gate priority and the publication cutoff."
+interpretation = "Every reachable frozen snapshot must conserve each reserved row and its finding, match the raw gap and risk sets, and assign the required report and process statuses. See correspondence.md for the clause map and boundaries."
+property_kind = "safety"
+subject = "model"
+backend = "tlc"
+required_evidence = "finite-model-complete"
+properties = ["EveryRow","CoverageHonest","TrustPolicy","Precedence","NoFalseSuccess","Publication"]
+command = ["java", "-Xmx384m", "-XX:+UseParallelGC", "-cp", "${TLA2TOOLS_JAR}", "tlc2.TLC", "-workers", "1", "-config", "Safety.cfg", "Outcome.tla"]
+cwd = "verification/models"
+timeout_s = 120
+tool_digests = {TLA2TOOLS_JAR = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"}
+tool_version_cmd = ["java", "-version"]
+law_inputs = ["verification/models/Outcome.tla", "verification/models/Safety.cfg", "verification/correspondence.md", "verification/check.py"]
+impl_inputs = ["internal/policy/*.go", "internal/model/*.go", "go.mod", "go.sum"]
+assumptions = ["One authenticated target, two reserved repositories, two paths per selected repository, up to one finding each", "No fairness or time bound"]
+exclusions = ["See correspondence.md for unmodeled behavior and implementation gaps", "No claim of progress or refinement"]
+correspondence = "reviewed-mapping"
+snapshot_exclude = ["bin/**", "dist/**", ".tools/**"]
+
+[[obligation]]
+id = "reach-complete"
+required = true
+authority = "Lockjaw v1 software-design §§3.1–3.4 and architecture INV-1"
+law = "A complete scan can pass with a valid trusted exception."
+interpretation = "Reach successful delivery without partial opt-in and with at least one active trusted match. See correspondence.md for the clause map and boundaries."
+property_kind = "relational"
+subject = "model"
+backend = "tlc"
+required_evidence = "finite-model-trace"
+witness = true
+properties = ["NoClean"]
+command = ["java", "-Xmx384m", "-XX:+UseParallelGC", "-cp", "${TLA2TOOLS_JAR}", "tlc2.TLC", "-workers", "1", "-config", "Clean.cfg", "Outcome.tla"]
+cwd = "verification/models"
+timeout_s = 120
+tool_digests = {TLA2TOOLS_JAR = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"}
+tool_version_cmd = ["java", "-version"]
+law_inputs = ["verification/models/Outcome.tla", "verification/models/Clean.cfg", "verification/correspondence.md", "verification/check.py"]
+impl_inputs = ["internal/policy/*.go", "internal/model/*.go", "go.mod", "go.sum"]
+assumptions = ["One authenticated target, two reserved repositories, two paths per selected repository, up to one finding each", "No fairness or time bound"]
+exclusions = ["See correspondence.md for unmodeled behavior and implementation gaps", "Existential trace only"]
+correspondence = "reviewed-mapping"
+snapshot_exclude = ["bin/**", "dist/**", ".tools/**"]
+
+[[obligation]]
+id = "reach-partial"
+required = true
+authority = "Lockjaw v1 software-design §§3.1–3.4 and architecture INV-1"
+law = "An expired trusted exception still gates on usable partial evidence."
+interpretation = "Reach successful delivery with a one-file read, a deadline competing with active policy and baseline, partial opt-in and exit 1. See correspondence.md for the clause map and boundaries."
+property_kind = "relational"
+subject = "model"
+backend = "tlc"
+required_evidence = "finite-model-trace"
+witness = true
+properties = ["NoPartialGate"]
+command = ["java", "-Xmx384m", "-XX:+UseParallelGC", "-cp", "${TLA2TOOLS_JAR}", "tlc2.TLC", "-workers", "1", "-config", "Partial.cfg", "Outcome.tla"]
+cwd = "verification/models"
+timeout_s = 120
+tool_digests = {TLA2TOOLS_JAR = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"}
+tool_version_cmd = ["java", "-version"]
+law_inputs = ["verification/models/Outcome.tla", "verification/models/Partial.cfg", "verification/correspondence.md", "verification/check.py"]
+impl_inputs = ["internal/policy/*.go", "internal/model/*.go", "go.mod", "go.sum"]
+assumptions = ["One authenticated target, two reserved repositories, two paths per selected repository, up to one finding each", "No fairness or time bound"]
+exclusions = ["See correspondence.md for unmodeled behavior and implementation gaps", "Existential trace only"]
+correspondence = "reviewed-mapping"
+snapshot_exclude = ["bin/**", "dist/**", ".tools/**"]
+
+[[obligation]]
+id = "reach-cancelled"
+required = true
+authority = "Lockjaw v1 software-design §§3.1–3.4 and architecture INV-1"
+law = "A first interrupt can publish a cancellation report while work remains."
+interpretation = "Reach delivery with exit 130, a pending terminal page and an unfinished repository. See correspondence.md for the clause map and boundaries."
+property_kind = "relational"
+subject = "model"
+backend = "tlc"
+required_evidence = "finite-model-trace"
+witness = true
+properties = ["NoCancelledReport"]
+command = ["java", "-Xmx384m", "-XX:+UseParallelGC", "-cp", "${TLA2TOOLS_JAR}", "tlc2.TLC", "-workers", "1", "-config", "Cancelled.cfg", "Outcome.tla"]
+cwd = "verification/models"
+timeout_s = 120
+tool_digests = {TLA2TOOLS_JAR = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"}
+tool_version_cmd = ["java", "-version"]
+law_inputs = ["verification/models/Outcome.tla", "verification/models/Cancelled.cfg", "verification/correspondence.md", "verification/check.py"]
+impl_inputs = ["internal/policy/*.go", "internal/model/*.go", "go.mod", "go.sum"]
+assumptions = ["One authenticated target, two reserved repositories, two paths per selected repository, up to one finding each", "No fairness or time bound"]
+exclusions = ["See correspondence.md for unmodeled behavior and implementation gaps", "Existential trace only"]
+correspondence = "reviewed-mapping"
+snapshot_exclude = ["bin/**", "dist/**", ".tools/**"]
+
+[[obligation]]
+id = "reach-abort"
+required = true
+authority = "Lockjaw v1 software-design §§3.1–3.4 and architecture INV-1"
+law = "A second interrupt before rendering can end the run without a report."
+interpretation = "Reach the aborted terminal state with exit 130 and no frozen report. See correspondence.md for the clause map and boundaries."
+property_kind = "relational"
+subject = "model"
+backend = "tlc"
+required_evidence = "finite-model-trace"
+witness = true
+properties = ["NoAbort"]
+command = ["java", "-Xmx384m", "-XX:+UseParallelGC", "-cp", "${TLA2TOOLS_JAR}", "tlc2.TLC", "-workers", "1", "-config", "Abort.cfg", "Outcome.tla"]
+cwd = "verification/models"
+timeout_s = 120
+tool_digests = {TLA2TOOLS_JAR = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"}
+tool_version_cmd = ["java", "-version"]
+law_inputs = ["verification/models/Outcome.tla", "verification/models/Abort.cfg", "verification/correspondence.md", "verification/check.py"]
+impl_inputs = ["internal/policy/*.go", "internal/model/*.go", "go.mod", "go.sum"]
+assumptions = ["One authenticated target, two reserved repositories, two paths per selected repository, up to one finding each", "No fairness or time bound"]
+exclusions = ["See correspondence.md for unmodeled behavior and implementation gaps", "Existential trace only"]
+correspondence = "reviewed-mapping"
+snapshot_exclude = ["bin/**", "dist/**", ".tools/**"]
+
+[[obligation]]
+id = "reach-delivery-failure"
+required = true
+authority = "Lockjaw v1 software-design §§3.1–3.4 and architecture INV-1"
+law = "A failed write after the cutoff can override the ordinary scan outcome, even after a late interrupt."
+interpretation = "Reach write failure with status 5 after a late interrupt, a gap and a missing terminal page, preserving scan outcome 4. See correspondence.md for the clause map and boundaries."
+property_kind = "relational"
+subject = "model"
+backend = "tlc"
+required_evidence = "finite-model-trace"
+witness = true
+properties = ["NoFailedDelivery"]
+command = ["java", "-Xmx384m", "-XX:+UseParallelGC", "-cp", "${TLA2TOOLS_JAR}", "tlc2.TLC", "-workers", "1", "-config", "Delivery.cfg", "Outcome.tla"]
+cwd = "verification/models"
+timeout_s = 120
+tool_digests = {TLA2TOOLS_JAR = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"}
+tool_version_cmd = ["java", "-version"]
+law_inputs = ["verification/models/Outcome.tla", "verification/models/Delivery.cfg", "verification/correspondence.md", "verification/check.py"]
+impl_inputs = ["internal/policy/*.go", "internal/model/*.go", "go.mod", "go.sum"]
+assumptions = ["One authenticated target, two reserved repositories, two paths per selected repository, up to one finding each", "No fairness or time bound"]
+exclusions = ["See correspondence.md for unmodeled behavior and implementation gaps", "Existential trace only"]
+correspondence = "reviewed-mapping"
+snapshot_exclude = ["bin/**", "dist/**", ".tools/**"]
+
+[[obligation]]
+id = "go-policy"
+required = true
+authority = "Lockjaw v1 software-design §§3.1–3.5, architecture INV-1 and developer-experience gate options"
+law = "Actual Go decisions preserve coverage, candidate rules, trusted deadlines, baseline identity and exit precedence."
+interpretation = "Observe all 128 exit inputs, 2,560 normalized decision inputs, 320 × 320 paired ledger rows in both orders and named policy boundaries. See correspondence.md."
+property_kind = "pre-post"
+subject = "implementation"
+backend = "command"
+required_evidence = "test-observation"
+properties = [
+  "TestExitPrecedence",
+  "TestEmptyInventoryAndLostRows",
+  "TestCoverageProduct",
+  "TestDecisionProduct",
+  "TestPartialDeadlineAndCancellation",
+  "TestTrustAndExpiry",
+  "TestPreviewBaselineAndDeadline",
+]
+command = ["go", "test", "-mod=readonly", "-count=1", "-json", "./verification"]
+cwd = "."
+timeout_s = 180
+tool_version_cmd = ["go", "version"]
+law_inputs = ["verification/*.go", "verification/correspondence.md", "verification/check.py"]
+impl_inputs = ["internal/policy/*.go", "internal/model/*.go", "go.mod", "go.sum"]
+assumptions = ["Explicit fixed UTC date", "Unique target names and stable repository keys", "Upstream counts and gap signals are available"]
+exclusions = ["Go test observations only", "No network, clock, runtime scheduling, transport, extraction or renderer guarantee"]
+correspondence = "tested-observation"
+snapshot_exclude = ["bin/**", "dist/**", ".tools/**"]

@@ -1,0 +1,160 @@
+name: Release
+
+# Dispatch on an existing vX.Y.Z tag only after the release checklist passes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: vars.OSS_PUBLISH_ENABLED == 'true' && startsWith(github.ref, 'refs/tags/v')
+    # Hosted runner exception (v1): GitHub does not expose an immutable VM
+    # selector. Its system utilities, Git, gh and Docker Engine follow the VM.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/excoriate/lockjaw
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require a successful main build of this exact revision
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == Excoriate/lockjaw ]]
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          curl -fsS "$api/commits/main" | jq -e --arg sha "$GITHUB_SHA" '.sha == $sha'
+          run=$(curl -fsS "$api/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1" |
+            jq -er '.workflow_runs[0] | select(.conclusion == "success") | .id')
+          curl -fsS "$api/actions/runs/$run/jobs" |
+            jq -e 'any(.jobs[]; .name == "CI required" and .conclusion == "success")'
+          [[ "$(curl -sS -o /dev/null -w '%{http_code}' "$api/releases/tags/$GITHUB_REF_NAME")" == 404 ]]
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install checked Linux tools outside the checkout
+        run: |
+          set -euo pipefail
+          tools=$(mktemp -d "$RUNNER_TEMP/lockjaw-tools.XXXXXXXX")
+          cd "$tools"
+          fetch() {
+            curl --proto '=https' -fsSL "$1" -o "$2"
+            echo "$3  $2" | sha256sum --strict -c -
+          }
+          fetch https://go.dev/dl/go1.27.5.linux-amd64.tar.gz go.tgz \
+            174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+          fetch https://github.com/goreleaser/goreleaser/releases/download/v2.20.6/goreleaser_Linux_x86_64.tar.gz goreleaser.tgz \
+            73322553fcadde34cb79b8f889d97f08065d9eb33d54aa99a14500fd3c3def02
+          fetch https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz syft.tgz \
+            ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+          fetch https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 cosign \
+            318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+          fetch https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-amd64 buildx \
+            903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4
+          tar -xzf go.tgz
+          tar -xzf goreleaser.tgz goreleaser
+          tar -xzf syft.tgz syft
+          install -D buildx "$HOME/.docker/cli-plugins/docker-buildx"
+          chmod +x cosign
+          echo "$tools/go/bin" >> "$GITHUB_PATH"
+          echo "$tools" >> "$GITHUB_PATH"
+
+      - name: Package the six targets and verify the release inputs
+        run: |
+          set -euo pipefail
+          go mod download
+          go mod verify
+          GOPROXY=off goreleaser release --skip=publish
+          cd dist
+          jq -e --arg tag "$GITHUB_REF_NAME" --arg sha "$GITHUB_SHA" '.tag == $tag and .commit == $sha' metadata.json
+          sha256sum --strict -c checksums.txt
+          for archive in lockjaw_{linux,darwin}_{amd64,arm64}.tar.gz lockjaw_windows_{amd64,arm64}.zip; do
+            jq -e 'any(.packages[]; .name == "github.com/Excoriate/lockjaw")' "$archive.sbom.json"
+            grep -Fx "$(sha256sum "$archive")" checksums.txt
+            grep -Fx "$(sha256sum "$archive.sbom.json")" checksums.txt
+          done
+          for arch in amd64 arm64; do
+            mkdir -p "linux/$arch"
+            tar -xzf "lockjaw_linux_$arch.tar.gz" -C "linux/$arch" lockjaw
+          done
+          PATH='' linux/amd64/lockjaw version --format json |
+            jq -e --arg tag "$GITHUB_REF_NAME" --arg sha "$GITHUB_SHA" '.version == $tag and .commit == $sha'
+          PATH='' linux/amd64/lockjaw scan ../examples/harbor --fail-on none --format json |
+            jq -e '.summary.coverage_complete and (.findings | length > 0)'
+
+      - name: Sign the manifest with the workflow identity
+        working-directory: dist
+        run: cosign sign-blob --yes --bundle checksums.txt.sigstore.json checksums.txt
+
+      - name: Attest the archives and their SBOMs
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+          create-storage-record: false
+
+      - name: Prepare the multi-platform builder
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker buildx create --name lockjaw --driver docker-container \
+            --driver-opt image=mirror.gcr.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish the verified Linux binaries by digest
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          builder: lockjaw
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true
+          push: true
+          provenance: false
+          build-args: SOURCE_DATE_EPOCH=315532800
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Attest the image index
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Publish signed archives and provenance
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          cosign sign --yes "$IMAGE@$DIGEST"
+          cp "$BUNDLE" provenance.sigstore.json
+          sha256sum --strict -c checksums.txt
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes "Container image $IMAGE@$DIGEST" \
+            checksums.txt checksums.txt.sigstore.json provenance.sigstore.json \
+            lockjaw_*.tar.gz lockjaw_*.zip lockjaw_*.sbom.json

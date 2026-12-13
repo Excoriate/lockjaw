@@ -1,0 +1,13 @@
+name: Network preview
+on: workflow_dispatch
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Choose toolchain
+        run: terraform version
+      - name: Plan
+        working-directory: infra/network
+        run: |
+          terraform init -upgrade
+          terraform plan

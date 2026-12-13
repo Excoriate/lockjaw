@@ -1,0 +1,26 @@
+{
+  "files": {
+    "ci.yml": "on: push\njobs:\n  test:\n    steps:\n    - uses: hashicorp/setup-terraform@v3\n      with: {terraform_version: \"~1.5\"}\n  deploy:\n    uses: acme/common/.github/workflows/deploy.yml@main",
+    "infra/main.tf": "module \"vpc\" {\n source = \"acme/vpc/aws\"\n version = \"~> 2.0\"\n}\nmodule \"net\" { source = \"github.com/acme/net?ref=v1\" }",
+    "excluded.tf.json": "{}",
+    "bad.tf": "terraform {",
+    "renovate.json": "{\"packageRules\":[{\"matchManagers\":[\"terraform\"],\"automerge\":true}]}"
+  },
+  "target": {
+    "action.yml": "runs:\n  using: node20\n  main: index.js\n",
+    ".github/workflows/deploy.yml": "jobs:\n  build:\n    steps:\n    - run: terraform validate\n",
+    "main.tf": "terraform {}"
+  },
+  "expected": [
+    "ci.yml TMPL-003 hashicorp/setup-terraform@v3 MEDIUM",
+    "ci.yml TMPL-004 hashicorp/setup-terraform@v3 HIGH",
+    "ci.yml TMPL-005 acme/common/.github/workflows/deploy.yml@main HIGH",
+    "ci.yml TMPL-006 acme/common/.github/workflows/deploy.yml@main build/. MEDIUM",
+    "infra/main.tf MOD-001 git::acme/net MEDIUM",
+    "infra/main.tf MOD-002 acme/vpc/aws MEDIUM",
+    "excluded.tf.json META-002 Terraform JSON INFO",
+    "bad.tf META-001 syntax MEDIUM",
+    "renovate.json BOT-001 Renovate MEDIUM"
+  ],
+  "gaps": 2
+}

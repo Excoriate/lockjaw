@@ -1,0 +1,40 @@
+version: "2"
+
+run:
+  timeout: 5m
+  modules-download-mode: readonly
+
+linters:
+  default: standard
+  enable:
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - depguard
+    - errname
+    - errorlint
+    - gocheckcompilerdirectives
+    - ineffassign
+    - makezero
+    - misspell
+    - nilerr
+    - nilnesserr
+    - predeclared
+    - unconvert
+    - usestdlibvars
+    - wastedassign
+  settings:
+    depguard:
+      rules:
+        in-process:
+          files: ["$all"]
+          deny:
+            - pkg: "os/exec"
+              desc: "Read provider APIs directly. Never run scanned code or command-line helpers."
+            - pkg: "plugin"
+              desc: "A scan accepts data only."
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+formatters:
+  enable: [gofmt, goimports]

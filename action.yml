@@ -1,0 +1,102 @@
+name: Lockjaw scan
+description: Check Terraform pins and leave a fresh report on the runner. Upload is a separate step.
+inputs:
+  targets:
+    description: One directory, gh:owner/repo or ado:org/project per line.
+    required: false
+    default: .
+  fail-on:
+    description: Gate on high, medium, low or none.
+    default: high
+  format:
+    description: Report format (sarif, json, yaml, csv, md, html or table).
+    default: sarif
+  baseline:
+    description: Optional trusted baseline file.
+  output:
+    description: Optional new file directly under runner.temp (requires Python 3). Defaults to a private per-scan path.
+  token:
+    description: GitHub token with read access to repository contents. Defaults to the workflow token.
+    default: ${{ github.token }}
+outputs:
+  exit-code:
+    description: Scan status, or a nonzero error if the report could not be published.
+    value: ${{ steps.scan.outputs.exit-code }}
+  published:
+    description: True only when this invocation wrote a nonempty report.
+    value: ${{ steps.scan.outputs.published || 'false' }}
+  path:
+    description: Absolute path of the new report, empty on delivery failure.
+    value: ${{ steps.scan.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: '1.27.5'
+        cache: false
+    - id: build
+      shell: bash
+      env:
+        GOENV: 'off'
+        GOWORK: 'off'
+        GOTOOLCHAIN: local
+        CGO_ENABLED: '0'
+      run: |
+        set -euo pipefail
+        work=$(mktemp -d "$RUNNER_TEMP/lockjaw.XXXXXXXX")
+        # Build the action revision independently of any workspace go.work.
+        go -C "$GITHUB_ACTION_PATH" build -mod=readonly -trimpath -buildvcs=false -o "$work/lockjaw" ./cmd/lockjaw
+        echo "work=$work" >> "$GITHUB_OUTPUT"
+
+    - id: scan
+      shell: bash
+      env:
+        WORK: ${{ steps.build.outputs.work }}
+        TARGETS: ${{ inputs.targets }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        FORMAT: ${{ inputs.format }}
+        BASELINE: ${{ inputs.baseline }}
+        OUTPUT: ${{ inputs.output }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        published=false
+        trap 'printf "exit-code=%s\npublished=%s\n" "$?" "$published" >> "$GITHUB_OUTPUT"' EXIT
+        if [[ -n "$OUTPUT" ]]; then
+          name=${OUTPUT##*/}
+          if [[ "$OUTPUT" != "$RUNNER_TEMP/$name" || ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "Choose a new report file directly under runner.temp." >&2
+            exit 2
+          fi
+          if [[ -e "$OUTPUT" || -L "$OUTPUT" ]]; then
+            echo "Report destination already exists." >&2
+            exit 5
+          fi
+        fi
+
+        [[ "$FORMAT" =~ ^[a-z]+$ ]] || exit 2
+        report="$WORK/report.$FORMAT"
+        args=(scan --quiet --no-cache --no-tui --allow-partial=false --fail-on="$FAIL_ON" --format="$FORMAT" -o "$report")
+        if [[ -n "$BASELINE" ]]; then args+=(--baseline="$BASELINE"); fi
+        args+=(--)
+        while IFS= read -r target; do
+          if [[ "$target" == -* || "$target" == @* ]]; then exit 2; fi
+          if [[ -n "$target" ]]; then args+=("$target"); fi
+        done <<< "$TARGETS"
+
+        code=0
+        "$WORK/lockjaw" "${args[@]}" || code=$?
+        if [[ -s "$report" && -f "$report" && ! -L "$report" ]]; then
+          if [[ -n "$OUTPUT" ]]; then
+            # A concurrent creator must win. Never overwrite or follow a destination.
+            python3 -IS -c 'import os, sys; os.link(*sys.argv[1:])' "$report" "$OUTPUT" || exit 5
+          fi
+          echo "path=${OUTPUT:-$report}" >> "$GITHUB_OUTPUT"
+          published=true
+        elif [[ "$code" == 0 ]]; then
+          echo "Scan returned success without a report." >&2
+          exit 5
+        fi
+        exit "$code"

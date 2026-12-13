@@ -1,0 +1,34 @@
+{
+  "files": {
+    "root/main.tf": "terraform {\n backend \"local\" {}\n required_version = \">= 1.6\"\n required_providers {\n  aws = { source = \"hashicorp/aws\", version = \"~> 5.0\" }\n }\n}\nmodule \"vpc\" { source = \"acme/vpc/aws\" }\nresource \"random_id\" \"marker\" {}",
+    "lib/main.tf": "terraform {\n required_providers {\n  aws = { version = \">= 4\" }\n }\n}",
+    ".gitignore": ".terraform*\n",
+    "ci.yml": "variables:\n  terraformVersion: latest\n  tflintVersion: latest\nsteps:\n- task: TerraformInstaller@1\n  inputs: {terraformVersion: latest}\n- bash: terraform init -upgrade\n  workingDirectory: root",
+    "Dockerfile": "ARG TF_VERSION=latest\nFROM acme/builder:1.0",
+    ".terraform-version": "latest",
+    "tools.sh": "pip install checkov\ncurl https://raw.githubusercontent.com/acme/check/main/validate.sh\nwget https://releases.hashicorp.com/terraform/1.2.3/terraform.zip",
+    "compose.yaml": "services:\n  cache:\n    image: redis:latest"
+  },
+  "expected": [
+    "root/main.tf PROV-001 registry.terraform.io/hashicorp/aws HIGH",
+    "root/main.tf PROV-002 root HIGH",
+    "root/main.tf PROV-005 registry.terraform.io/hashicorp/random HIGH",
+    "root/main.tf CORE-007 root MEDIUM",
+    "root/main.tf MOD-002 acme/vpc/aws HIGH",
+    "lib/main.tf PROV-010 registry.terraform.io/hashicorp/aws LOW",
+    ".gitignore PROV-003 .terraform.lock.hcl HIGH",
+    "ci.yml CORE-001 default/. HIGH",
+    "ci.yml CORE-002 terraform HIGH",
+    "ci.yml FETCH-002 tflint MEDIUM",
+    "ci.yml PROV-006 default/root HIGH",
+    "ci.yml PROV-007 default/root HIGH",
+    "ci.yml META-003 TF_CLI_ARGS INFO",
+    "Dockerfile CORE-008 terraform HIGH",
+    "Dockerfile IMG-002 acme/builder LOW",
+    ".terraform-version CORE-003 terraform HIGH",
+    "tools.sh FETCH-003 checkov LOW",
+    "tools.sh FETCH-001 download MEDIUM",
+    "tools.sh CORE-005 https://releases.hashicorp.com/terraform/1.2.3/terraform.zip MEDIUM",
+    "compose.yaml IMG-003 redis LOW"
+  ]
+}

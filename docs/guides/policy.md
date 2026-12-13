@@ -1,0 +1,53 @@
+# Gate new findings
+
+A gate answers whether the full scan meets your policy. A filter only changes
+what a reader sees. Set `--fail-on medium` to gate HIGH and MEDIUM findings,
+or `--preview` to include preview rules. Inspect the reason and remediation
+with `lockjaw explain LJ-PROV-006`.
+
+## Adopt an existing repository
+
+Review the complete inventory first. From a trusted checkout, record the
+findings you accept, then run the same target against that file.
+
+```sh
+lockjaw baseline create accepted.json .
+lockjaw baseline show accepted.json
+lockjaw scan . --baseline accepted.json
+```
+
+Creation requires complete coverage. A fingerprint identifies the rule,
+repository, path and subject. Moving a line alone preserves it. A higher
+severity breaks the acceptance. A local repository is identified by its
+absolute root path. Moving it creates a new identity. Use a remote target
+for a baseline shared across machines. Keep the baseline outside the control of
+untrusted pull requests. Regenerate it only after reviewing the difference.
+
+## Grant a narrow exception
+
+Pass a file you control with `--config policy.yaml`. This example accepts an
+exception for one file through the specified UTC date. Replace the sample date,
+path and owner before use.
+
+```yaml
+fail_on: high
+suppressions:
+  - rule: LJ-PROV-006
+    path: .github/workflows/upgrade.yml
+    reason: Scheduled upgrade job opens a reviewed pull request
+    owner: platform
+    expires: "2027-01-31"
+```
+
+A missing `repo`, `path` or `subject` matches any value in that field. Add
+the exact report values to narrow the exception. A repository's own
+`.lockjaw.yaml` or inline `lockjaw:ignore` comment can describe an exception.
+It cannot lower the gate unless the caller explicitly delegates that power
+with `--trust-repo-suppressions`. An expired exception no longer grants a pass.
+Avoid that flag on untrusted branches.
+
+Check the environment when a local threshold differs from CI. Explicit flags
+take precedence over `LOCKJAW_FAIL_ON`, which overrides the file. Other supported
+settings include `LOCKJAW_ALLOW_PARTIAL`, `LOCKJAW_NO_CACHE`, `LOCKJAW_TIMEOUT`,
+`LOCKJAW_CONCURRENCY`, `LOCKJAW_PREVIEW`, `LOCKJAW_CACHE_MAX_MB`,
+`LOCKJAW_GH_BATCH` and `LOCKJAW_MAX_ARCHIVE_MB`.

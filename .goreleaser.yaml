@@ -1,0 +1,46 @@
+version: 2
+project_name: lockjaw
+
+builds:
+  - main: ./cmd/lockjaw
+    binary: lockjaw
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -mod=readonly]
+    ldflags:
+      - -s -w -X github.com/Excoriate/lockjaw/internal/cli.Version=v{{ .Version }}
+
+archives:
+  - name_template: "lockjaw_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    # ZIP epoch keeps archive metadata stable, even in a source snapshot.
+    builds_info:
+      owner: root
+      group: root
+      mtime: "1980-01-01T00:00:00Z"
+    files:
+      - src: LICENSE
+        info:
+          mode: 0644
+          owner: root
+          group: root
+          mtime: "1980-01-01T00:00:00Z"
+
+sboms:
+  - artifacts: archive
+    args: ["$artifact", "--output", "spdx-json=$document"]
+    env:
+      - SYFT_CHECK_FOR_APP_UPDATE=false
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# The workflow signs and attests the checked artifacts before publication.
+release:
+  disable: true
