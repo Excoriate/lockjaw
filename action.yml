@@ -7,22 +7,22 @@ branding:
 
 inputs:
   targets:
-    description: One directory, gh:owner/repo or ado:org/project per line. Set ADO_TOKEN in the step environment for Azure DevOps.
+    description: One directory, gh:owner/repo or ado:org/project per line. Pass AZURE_DEVOPS_EXT_PAT in the step environment for Azure DevOps.
     required: false
     default: .
   fail-on:
     description: Gate on high, medium, low or none.
     default: high
   format:
-    description: Report format (sarif, json, yaml, csv, md, html or table).
+    description: Report format (sarif, json, yaml, csv, tsv, md, html, compact or table).
     default: sarif
   baseline:
     description: Optional trusted baseline file.
   output:
     description: Optional new file directly under runner.temp (requires Python 3). Defaults to a private per-scan path.
   token:
-    description: GitHub token with read access to repository contents. Defaults to the workflow token.
-    default: ${{ github.token }}
+    description: GitHub token with read access to repository contents. Defaults to GH_TOKEN, GITHUB_TOKEN or the workflow token.
+    default: ''
 outputs:
   exit-code:
     description: Scan status, or a nonzero error if the report could not be published.
@@ -39,16 +39,36 @@ runs:
   steps:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       env:
-        ADO_TOKEN: ''
+        GH_TOKEN: ''
         GITHUB_TOKEN: ''
+        GH_ENTERPRISE_TOKEN: ''
+        GITHUB_ENTERPRISE_TOKEN: ''
+        AZURE_DEVOPS_EXT_PAT: ''
+        SYSTEM_ACCESSTOKEN: ''
+        AZDO_PERSONAL_ACCESS_TOKEN: ''
+        AZURE_DEVOPS_TOKEN: ''
+        AZURE_DEVOPS_PAT: ''
+        AZDO_PAT: ''
+        ADO_PAT: ''
+        ADO_TOKEN: ''
       with:
         go-version: '1.27.5'
         cache: false
     - id: build
       shell: bash
       env:
-        ADO_TOKEN: ''
+        GH_TOKEN: ''
         GITHUB_TOKEN: ''
+        GH_ENTERPRISE_TOKEN: ''
+        GITHUB_ENTERPRISE_TOKEN: ''
+        AZURE_DEVOPS_EXT_PAT: ''
+        SYSTEM_ACCESSTOKEN: ''
+        AZDO_PERSONAL_ACCESS_TOKEN: ''
+        AZURE_DEVOPS_TOKEN: ''
+        AZURE_DEVOPS_PAT: ''
+        AZDO_PAT: ''
+        ADO_PAT: ''
+        ADO_TOKEN: ''
         GOFLAGS: ''
         GOENV: 'off'
         GOWORK: 'off'
@@ -70,8 +90,8 @@ runs:
         FORMAT: ${{ inputs.format }}
         BASELINE: ${{ inputs.baseline }}
         OUTPUT: ${{ inputs.output }}
-        GITHUB_TOKEN: ${{ inputs.token }}
-        ADO_TOKEN: ${{ env.ADO_TOKEN }}
+        GH_TOKEN: ${{ inputs.token || env.GH_TOKEN }}
+        GITHUB_TOKEN: ${{ env.GITHUB_TOKEN || github.token }}
       run: |
         set -euo pipefail
         published=false

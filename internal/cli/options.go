@@ -23,6 +23,8 @@ import (
 type options struct {
 	format, output, show, rule, filter, severity, color string
 	config, baseline, inventory, ref, ghHost, adoURL    string
+	htmlFile                                            string
+	plain, open, gating                                 bool
 	noTUI, noCache, quiet, verbose                      bool
 	batch, maxArchive, cacheMB, workers                 int
 	timeout                                             time.Duration
@@ -45,13 +47,17 @@ func flags(o *options, cmd string) *pflag.FlagSet {
 		o.format, o.show, o.color = "table", "medium", "auto"
 		return f
 	}
-	f.StringVarP(&o.format, "format", "f", "table", "table, json, yaml, sarif, md, csv or html")
+	f.StringVarP(&o.format, "format", "f", "table", "table, compact, html, json, yaml, sarif, md, csv or tsv")
 	f.StringVarP(&o.output, "output", "o", "", "write one report atomically to FILE")
 	f.StringVar(&o.show, "show", "medium", "table detail: high, medium or all")
 	f.StringVar(&o.rule, "rule", "", "show only this rule ID")
-	f.StringVar(&o.filter, "filter", "", "search repository, path or rule")
+	f.StringVar(&o.filter, "filter", "", "search repository, subject, path or rule")
 	f.StringVar(&o.severity, "severity", "", "show only high, medium, low or info")
 	f.StringVar(&o.color, "color", "auto", "terminal colors: auto, always or never")
+	f.BoolVar(&o.plain, "plain", false, "one row per finding, ready to copy")
+	f.BoolVar(&o.gating, "gating", false, "show only findings that failed the gate")
+	f.StringVar(&o.htmlFile, "html", "", "save a searchable HTML report to FILE.html")
+	f.BoolVar(&o.open, "open", false, "open the HTML report in your browser (temporary file by default)")
 	f.BoolVar(&o.noTUI, "no-tui", false, "print a plain report in the terminal")
 	if cmd == "view" {
 		return f
@@ -90,18 +96,42 @@ func parse(cmd string, args []string) (options, error) {
 	if os.Getenv("LOCKJAW_NO_TUI") == "1" {
 		o.noTUI = true
 	}
+	if f.Changed("format") {
+		o.noTUI = true
+	}
+	if o.plain {
+		if f.Changed("format") || o.open || f.Changed("html") {
+			return o, errors.New("use --plain on its own or select a format")
+		}
+		o.format = "compact"
+	}
+	if f.Changed("html") {
+		if f.Changed("output") || f.Changed("format") || !strings.HasSuffix(strings.ToLower(o.htmlFile), ".html") {
+			return o, errors.New("use --html FILE.html instead of --format and --output")
+		}
+		o.format, o.output = "html", o.htmlFile
+	}
+	if o.open {
+		if f.Changed("format") && o.format != "html" || o.output != "" && !strings.HasSuffix(strings.ToLower(o.output), ".html") {
+			return o, errors.New("--open requires HTML, try --open or --html report.html --open")
+		}
+		o.format = "html"
+	}
+	if cmd == "baseline" && (o.open || o.plain || o.gating) {
+		return o, errors.New("presentation flags apply only to scan and view")
+	}
 	known := map[string]bool{}
 	for _, def := range rules.Catalog() {
 		known[def.ID] = true
 	}
 	o.rule = strings.ToUpper(o.rule)
 	// An explicit selection should never disappear behind the table default.
-	if !f.Changed("show") && (o.rule != "" || o.severity != "" || o.filter != "") {
+	if !f.Changed("show") && (o.rule != "" || o.severity != "" || o.filter != "" || o.gating) {
 		o.show = "all"
 	}
 	switch {
-	case !slices.Contains([]string{"table", "json", "yaml", "sarif", "md", "csv", "html"}, o.format):
-		return o, errors.New("choose --format table, json, yaml, sarif, md, csv or html")
+	case !slices.Contains([]string{"table", "compact", "tsv", "json", "yaml", "sarif", "md", "csv", "html"}, o.format):
+		return o, errors.New("choose --format table, compact, html, json, yaml, sarif, md, csv or tsv")
 	case !slices.Contains([]string{"high", "medium", "all"}, o.show):
 		return o, errors.New("--show must be high, medium or all")
 	case !slices.Contains([]string{"auto", "never", "always"}, o.color):

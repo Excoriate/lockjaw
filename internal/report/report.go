@@ -25,7 +25,7 @@ func Filter(r model.Report, rule, text, severity string) model.Report {
 		if rule != "" && !strings.EqualFold(rule, f.Rule) || severity != "" && !strings.EqualFold(severity, f.Severity) {
 			continue
 		}
-		if text != "" && !strings.Contains(strings.ToLower(f.Repo.Label()+"\n"+f.Path+"\n"+f.Rule+"\n"+f.Name+"\n"+Title(f)), text) {
+		if text != "" && !strings.Contains(strings.ToLower(f.Repo.Label()+"\n"+f.Path+"\n"+f.Rule+"\n"+f.Name+"\n"+f.Subject+"\n"+Title(f)), text) {
 			continue
 		}
 		rows = append(rows, f)
@@ -79,12 +79,14 @@ func Render(r model.Report, format, show string) ([]byte, error) {
 	switch format {
 	case "table":
 		return []byte(table(r, show)), nil
+	case "compact":
+		return []byte(compact(r)), nil
 	case "md":
 		return []byte(markdown(r)), nil
-	case "csv":
-		return csvReport(r)
+	case "csv", "tsv":
+		return delimited(r, format)
 	case "html":
-		if err := page.Execute(&buf, r); err != nil {
+		if err := page.Execute(&buf, web(r)); err != nil {
 			return nil, err
 		}
 	case "json", "sarif":
@@ -138,6 +140,8 @@ var htmlSource string
 
 var page = template.Must(template.New("report").Funcs(template.FuncMap{
 	"text":       Text,
+	"link":       sourceLink,
+	"hash":       contentHash,
 	"title":      Title,
 	"where":      location,
 	"total":      total,

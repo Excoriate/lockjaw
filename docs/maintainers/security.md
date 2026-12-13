@@ -8,6 +8,7 @@ Review changes to the following boundaries before merging.
 | Remote credentials | Bind requests to the configured HTTPS API. Reject unexpected redirects and strip authorization on the public archive handoff. |
 | Evidence | A delayed or failed read cannot be replaced by an old decision. Verify cached content and reserve a row for every selected repository. |
 | Reports | Escape untrusted strings for each format, preserve the original gate and reject dangerous output destinations. |
+| Browser | Require explicit user action. Derive public HTTPS links from the repository and scanned revision. Validate the actual HTML destination before opening it. |
 | Pull requests | Keep permissions read-only. Do not expose release secrets or run untrusted code under a privileged event. |
 
 Keep `CI required` on protected `main`. Review Dependabot changes to actions by

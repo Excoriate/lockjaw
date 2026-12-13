@@ -62,7 +62,7 @@ func (m *screen) ends(left, right string, width int) string {
 	return m.fit(right, width)
 }
 
-func (m *screen) bodyHeight() int { return m.height - 10 }
+func (m *screen) bodyHeight() int { return m.height - 11 }
 
 func (m *screen) View() tea.View {
 	if m.width < minWidth || m.height < minHeight {
@@ -101,7 +101,14 @@ func (m *screen) header(w int) []string {
 			}
 			names = append(names, name)
 		}
-		title = m.label(strings.Join(names, "  ·  "), white)
+		original := 0
+		for _, count := range s.BySeverity {
+			original += count
+		}
+		if original > len(m.result.Findings) {
+			title = m.label(fmt.Sprintf("Subset %d of %d  ·  ", len(m.result.Findings), original), amber)
+		}
+		title += m.label(strings.Join(names, "  ·  "), white)
 		exitColor := teal
 		if s.ExitCode != 0 {
 			exitColor = coral
@@ -197,8 +204,13 @@ func (m *screen) meter(w int) string {
 }
 
 func (m *screen) split(w int) []string {
-	left := min(66, (w-5)*45/100)
-	right := w - left - 5
+	const minPane = 23
+	available := w - 5
+	left := max(minPane, min(available-minPane, available*(45+m.splitOffset)/100))
+	right := available - left
+	if m.listOnly {
+		left = w
+	}
 	i, n := m.position()
 	name := "Findings"
 	group := "by " + cmp.Or(m.group, "severity")
@@ -207,31 +219,47 @@ func (m *screen) split(w int) []string {
 	}
 	if m.ledger {
 		name, group = "Coverage", ""
+	} else if m.gating {
+		name = "Gating"
 	}
 	count := fmt.Sprintf("  %d/%d", min(i+1, n), n)
-	leftHead := m.ends(m.label(name, white)+m.text(count), m.text(group), left)
+	leftHead := m.label(name, white) + m.text(count)
+	if ansi.StringWidth(leftHead)+len(group) < left {
+		leftHead = m.ends(leftHead, m.text(group), left)
+	}
 	body := m.bodyHeight()
 	sep := m.text("  ") + m.label("│", line) + m.text("  ")
-	rows := []string{"", leftHead + sep + m.fit(m.heading(), right)}
+	var details []string
+	head := leftHead
+	if !m.listOnly {
+		head = m.fit(leftHead, left) + sep + m.fit(m.heading(), right)
+		details = m.details(right)
+	}
+	rows := []string{"", head}
 	capacity := body / 2
 	first := min(max(0, i-capacity+1), max(0, n-capacity))
-	details := m.details(right)
 	for y := range body {
 		var a, b string
 		if n == 0 && y == 1 {
 			a = m.text("No matches")
 			if !m.ready {
 				a = m.text("Waiting for results…")
+			} else if m.listOnly {
+				a = m.text("No matches · esc clear filters · c check coverage")
 			}
 		}
 		if j := first + y/2; j < n && y < capacity*2 {
 			a = m.listRow(j, y%2, left, j == i)
 		}
+		if m.listOnly {
+			rows = append(rows, a)
+			continue
+		}
 		if y < len(details) {
 			b = details[y]
 		}
 		if y == body-1 && len(details) > body {
-			b = m.label("↵  Open to read more", teal)
+			b = m.label("↵  Full details", teal)
 		}
 		rows = append(rows, m.fit(a, left)+sep+m.fit(b, right))
 	}
@@ -243,26 +271,32 @@ func (m *screen) listRow(index, part, width int, active bool) string {
 	switch {
 	case !m.ledger:
 		f := m.rows[index]
-		tag, title, sub = f.Severity, f.Repo.Display(), where(f.Path, f.Line)
+		tag, title, sub = f.Severity, cmp.Or(f.Repo.Name, f.Repo.Display()), where(f.Path, f.Line)
 		if len(m.result.Coverage) == 1 {
 			title = report.Title(f)
 			if width >= 42 || m.group == "rule" {
 				title = f.Rule + "  " + title
 			}
 		} else if m.group == "rule" {
-			title, sub = f.Rule, f.Repo.Display()+" · "+sub
+			title = f.Rule + "  " + shortName(title, width-11-ansi.StringWidth(report.Text(f.Rule)))
 		} else if width >= 42 {
 			room := width - 2 - 7 - 2 - ansi.StringWidth(report.Text(f.Rule))
 			if room > 6 {
-				title = pad(report.Text(title), room) + "  " + f.Rule
+				if scope := cmp.Or(f.Repo.Project, f.Repo.Org); scope != "" && room > ansi.StringWidth(title)+5 {
+					title += " · " + scope
+				}
+				title = pad(shortName(title, room), room) + "  " + f.Rule
 			}
+		} else {
+			title = shortName(title, width-9)
 		}
 	case index < len(m.result.Targets):
 		t := m.result.Targets[index]
 		tag, title, sub = t.Discovery, t.Target, cmp.Or(t.Reason, "Inventory · "+t.InventoryBasis)
 	default:
 		c := m.coverage[index-len(m.result.Targets)]
-		tag, title, sub = c.Read, c.Repo.Display(), cmp.Or(c.Reason, "Analysis · "+cmp.Or(c.Analysis, "pending"))
+		tag, title, sub = c.Read, cmp.Or(c.Repo.Name, c.Repo.Display()), cmp.Or(c.Reason, "Analysis · "+cmp.Or(c.Analysis, "pending"))
+		title = shortName(title, width-13)
 		if c.Analysis == "incomplete" && c.Read == "complete" {
 			tag = "incomplete"
 		}
@@ -295,12 +329,13 @@ func pad(s string, w int) string {
 
 func (m *screen) footer(w int) []string {
 	rule := m.label(strings.Repeat("─", w), line)
-	var a, b string
+	var a, b, status string
 	switch {
 	case m.prompt != "":
-		title, hint := " "+m.prompt+" ", "repo, path or rule"
+		title, hint := " "+m.prompt+" ", "repository, path, rule or subject"
 		if m.prompt == "Export" {
-			hint = "new file · .json  .md  .html  .yaml  .csv  .sarif"
+			hint = "new file · .json .md .html .yaml .csv .tsv .txt .sarif"
+			status = m.text("Filtered findings and full coverage · .txt compact · .tsv spreadsheet")
 		}
 		a = m.paint(title, ink, teal, true) + m.text(" ")
 		if m.input == "" {
@@ -316,28 +351,50 @@ func (m *screen) footer(w int) []string {
 		b = m.text("enter  confirm     esc  cancel     ctrl+u  clear")
 	case m.help:
 		a = m.label("?  close help", teal) + m.text("     esc  back     q  quit")
-	case m.detail:
-		a = m.label("↑↓  scroll", teal) + m.text("     pgup/down  page     enter  back     c  coverage     q  quit")
+		b = m.text("ctrl+c  cancel scan and inspect partial results · press again to quit")
+		status = m.text("Filters change the view and export. The scan exit status stays the same.")
 	default:
-		a = m.keys("↑↓", "move", "↵", "open", "/", "filter", "s", "severity", "r", "repo", "g", "rule", "c", "coverage")
-		b = m.keys("e", "export", "?", "help", "q", "quit")
+		move, enter, tab, other := "move", "details", "list", "coverage"
+		if m.ledger {
+			other = "findings"
+		}
+		if m.listOnly || m.detail {
+			tab = "split"
+		}
+		if m.detail {
+			move, enter = "scroll", "back"
+		}
+		a = m.keys("↑↓", move, "↵", enter, "tab", tab, "[ ]", "resize", "c", other, "?", "help", "q", "quit")
+		gate := "gating only"
+		if m.gating {
+			gate = "all findings"
+		}
+		b = m.keys("/", "filter", "s", "severity", "f", gate, "r", "by repo", "g", "by rule", "e", "export")
+		file, repo := m.destinations()
+		if file != "" {
+			status = m.keys("o", "open file", "O", "open repo")
+		} else if repo != "" {
+			status = m.keys("O", "open repo")
+		}
+		var meta string
 		if m.query != "" {
-			b = m.ends(b, m.label("Filter  "+m.query, teal), w)
+			meta = m.label("Filter  "+m.query, teal)
 		} else if m.ready {
 			stats := m.result.Stats
-			b = m.ends(b, m.text(fmt.Sprintf("%d calls  ·  %d cache hits  ·  %s", stats.Calls, stats.CacheHits, time.Duration(stats.DurationMS)*time.Millisecond)), w)
+			meta = m.text(fmt.Sprintf("%d calls  ·  %d cache hits  ·  %s", stats.Calls, stats.CacheHits, time.Duration(stats.DurationMS)*time.Millisecond))
 		}
 		if !m.ready {
-			b = m.ends(b, m.text("ctrl+c  cancel scan"), w)
+			meta = m.text("ctrl+c  cancel scan")
 		}
+		status = m.ends(status, ansi.Truncate(meta, w-ansi.StringWidth(status)-2, "…"), w)
 	}
 	if m.stopping && !m.ready {
-		b = m.label("Cancelling  ·  ctrl+c again to quit", amber)
+		status = m.label("Cancelling  ·  ctrl+c again to quit", amber)
 	}
 	if m.notice != "" {
-		b = m.label(m.notice, amber)
+		status = m.label(m.notice, amber)
 	}
-	return []string{rule, a, b}
+	return []string{rule, a, b, status}
 }
 
 func (m *screen) keys(pairs ...string) string {
@@ -346,4 +403,15 @@ func (m *screen) keys(pairs ...string) string {
 		items = append(items, m.label(pairs[i], teal)+m.text(" "+pairs[i+1]))
 	}
 	return strings.Join(items, m.text("   "))
+}
+
+// Keep both the service prefix and the environment suffix visible.
+func shortName(name string, width int) string {
+	name = report.Text(name)
+	n := ansi.StringWidth(name)
+	if n <= width || width < 5 {
+		return name
+	}
+	head := (width - 1) / 2
+	return ansi.Truncate(name, head, "") + "…" + ansi.TruncateLeft(name, n-(width-1-head), "")
 }

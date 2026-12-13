@@ -3,12 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '{{hash "script"}}'; style-src '{{hash "style"}}'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="x-dns-prefetch-control" content="off">
 <title>Terraform pinning audit · lockjaw · {{text .GeneratedAt}}</title>
 <style>
 :root {
   --ink:#101c26; --soft:#192934; --paper:#f6f7f4; --muted:#51626d; --line:#d4dcd9;
   --teal:#6ce4ca; --gold:#ffc56d; --coral:#ff9284;
+  --accent:#00685d; --focus:#028673; --ease:cubic-bezier(0,0,.2,1); --fast:160ms; --reveal:180ms;
   --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace
 }
 * { box-sizing:border-box }
@@ -18,7 +21,9 @@ a { color:inherit; text-underline-offset:.25em }
 button,input { font:inherit; color:inherit }
 button,summary { cursor:pointer }
 button { border:0; background:none; padding:0 }
-:focus-visible { outline:3px solid #0da594; outline-offset:3px }
+:focus-visible { outline:3px solid var(--focus); outline-offset:3px }
+header :focus-visible { outline-color:var(--teal) }
+summary:focus-visible { outline-offset:-4px }
 .wrap { width:min(1136px,91vw); margin:auto }
 header { background:var(--ink); color:#f6f8f6; padding:24px 0 34px }
 .brand,.line,.controls,footer { display:flex; align-items:center; justify-content:space-between; gap:1em; flex-wrap:wrap }
@@ -45,8 +50,23 @@ section { margin:32px 0 48px; scroll-margin-top:16px }
 .controls { margin:16px 0; gap:14px }
 input { flex:1; min-width:min(100%,290px); max-width:540px; background:white; padding:10px 14px; border:1px solid #aebdbd; border-radius:5px }
 input::placeholder { color:var(--muted) }
-.controls button,main a { color:#00685d; font-weight:600; font-size:14px }
-.controls button:hover { text-decoration:underline }
+.controls button,main a { color:var(--accent); font-weight:600; font-size:14px }
+.controls button:hover,main a:hover { text-decoration:underline; text-decoration-thickness:2px }
+.source { font:inherit; font-weight:600 }
+.source::after { content:" ↗"; font-size:.85em }
+.triage { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:14px 0 }
+.triage button { border:1px solid var(--line); padding:6px 10px; border-radius:5px; background:white;
+  color:var(--accent); font:600 13px/1.5 var(--mono); max-width:100%; overflow-wrap:anywhere; text-align:left }
+.triage button:hover { border-color:currentColor }
+.triage button[aria-pressed=true] { color:white; background:var(--accent); border-color:var(--accent) }
+.triage button::before { content:"✓ "; visibility:hidden }
+.triage button[aria-pressed=true]::before { visibility:visible }
+.triage b { margin-left:.5em; border-left:1px solid var(--line); padding-left:.5em }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .triage button,.cards button { transition:background-color var(--fast) var(--ease),color var(--fast) var(--ease),border-color var(--fast) var(--ease) }
+  details[open] summary:focus + .inside { animation:reveal var(--reveal) var(--ease) }
+  @keyframes reveal { from { opacity:0; transform:translateY(-4px) } }
+}
 small,#count,footer,section>p { color:var(--muted); font-size:14px }
 #count { font:14px var(--mono) }
 .list,table { border:1px solid var(--line); background:white; border-radius:6px; overflow:hidden }
@@ -117,7 +137,7 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
   dt { padding-top:0 }
   .fix { margin-top:6px; padding:6px 12px }
   .fix b { display:inline; margin-right:1em }
-  section a { display:none }
+  section a:not(.source),.source::after { display:none }
   .inside { margin:0 8px 12px 8px }
   details, tr { break-inside:avoid }
   details::details-content { content-visibility:visible }
@@ -125,6 +145,7 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
 }
 </style>
 </head>
+{{define "source"}}{{if .URL}}<a class="source" href="{{.URL}}" target="_blank" rel="noopener noreferrer" title="Open in a new tab">{{.Label}}</a>{{else}}{{.Label}}{{end}}{{end}}
 <body>
 <header><div class="wrap">
   <div class="brand">
@@ -150,9 +171,15 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
 <main class="wrap">
   <section id="findings">
     <div class="line"><h2>Findings</h2><output id="count" aria-live="polite">{{len .Findings}} of {{total .Summary}}</output></div>
-    {{if ne (len .Findings) (total .Summary)}}<p>This file contains a selection. Counts and coverage describe the full scan.</p>{{end}}
+    {{if ne (len .Findings) (total .Summary)}}<p>This file contains a selection. Header counts and coverage describe the full scan.</p>{{end}}
+    {{if .Gating}}<div class="triage tools" role="group" aria-label="Filter by gating findings in this file">
+      <small>Gating in this file</small>
+      <button type="button" aria-pressed="false" data-group="all" disabled>All <b>{{.Gating}}</b></button>
+      {{range .Repos}}<button type="button" aria-pressed="false" data-group="repo" value="{{text .Name}}" disabled>{{text .Name}} <b>{{.Count}}</b></button>{{end}}
+      {{range .Rules}}<button type="button" aria-pressed="false" data-group="rule" value="{{text .Name}}" disabled>{{text .Name}} <b>{{.Count}}</b></button>{{end}}
+    </div>{{end}}
     <div class="controls tools">
-      <input type="search" aria-label="Search repository, path or rule" placeholder="Search repository, path or rule">
+      <input type="search" aria-label="Search repository, path, rule or subject" placeholder="Search repository, path, rule or subject">
       <button id="clear" type="button">Clear filters</button>
       <button id="expand" type="button">Expand all</button>
       <button id="print" type="button">Print</button>
@@ -160,7 +187,7 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
     <p id="empty" {{if .Findings}}hidden{{end}}>{{if .Findings}}No matches. Clear filters to see all findings in this file.{{else}}No findings in this selection. Check coverage below.{{end}}</p>
     {{if .Findings}}<div class="list">
     {{range $i,$f := .Findings}}
-      <details {{if eq $i 0}}open{{end}} data-search="{{text .Repo.Label}}&#10;{{text .Path}}&#10;{{text .Rule}}&#10;{{text .Name}}&#10;{{title .}}">
+      <details {{if eq $i 0}}open{{end}} data-gating="{{.Gating}}" data-repo="{{text .Repo.Label}}" data-rule="{{text .Rule}}" data-search="{{text .Repo.Label}}&#10;{{text .Path}}&#10;{{text .Rule}}&#10;{{text .Name}}&#10;{{text .Subject}}&#10;{{title .}}">
         <summary>
           <span class="badge {{severity .Severity}}">{{severity .Severity}}</span>
           <span><b>{{text .Repo.Display}}</b><small>{{where .Path .Line}}</small></span>
@@ -168,6 +195,8 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
         </summary>
         <div class="inside">
           <dl>
+            {{with $.Links.Repository .Repo}}<dt>Repository</dt><dd>{{template "source" (link $f.Repo.Label .)}}</dd>{{end}}
+            {{with $.Links.File .}}<dt>Source</dt><dd><code>{{template "source" (link (where $f.Path $f.Line) .)}}</code></dd>{{end}}
             <dt>Subject</dt><dd><code>{{text .Subject}}</code></dd>
             {{range $k,$v:=exposure .}}<dt>{{text $k}}</dt><dd><code>{{text $v}}</code></dd>{{end}}
             {{if and .Evidence (lt (len .Evidence) 100)}}<dt>Rule</dt><dd><code>{{text .Name}}</code></dd>{{else}}{{with .Evidence}}<dt>Evidence</dt><dd><code>{{text .}}</code></dd>{{end}}{{end}}
@@ -188,13 +217,13 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
     </ul>
     {{if .Coverage}}<table aria-label="Repository coverage">
       <thead><tr><th>Repository</th><th>Read</th><th>Analysis</th><th>Notes</th></tr></thead>
-      <tbody>{{range .Coverage}}
-        <tr><td><b>{{text .Repo.Label}}</b>{{with .Commit}}<small><code>{{text .}}</code></small>{{end}}</td>
+      <tbody>{{range $row := .Coverage}}
+        <tr><td><b>{{template "source" (link .Repo.Label ($.Links.Repository .Repo))}}</b>{{with .Commit}}<small><code>{{text .}}</code></small>{{end}}</td>
           <td><span class="{{if eq .Read "complete"}}ok{{else if ne .Read "skipped"}}issue{{end}}">{{text .Read}}</span></td>
           <td><span class="{{if eq .Analysis "incomplete"}}issue{{end}}">{{text .Analysis}}</span></td>
           <td>{{text .Reason}}{{with .Recovered}}Recovered via {{text .}}{{end}}
-            {{range .Missing}}<div>Missing <code>{{text .}}</code></div>{{end}}
-            {{range .Gaps}}<div><code>{{where .Path .Line}}</code> {{text .Kind}} · {{text .Reason}}</div>{{end}}
+            {{range .Missing}}<div>Missing <code>{{template "source" (link . ($.Links.Location $row.Repo . 0))}}</code></div>{{end}}
+            {{range .Gaps}}<div><code>{{template "source" (link (where .Path .Line) ($.Links.Location $row.Repo .Path .Line))}}</code> {{text .Kind}} · {{text .Reason}}</div>{{end}}
           </td>
         </tr>{{end}}
       </tbody>
@@ -208,6 +237,8 @@ const search = document.querySelector('input');
 const count = document.querySelector('#count');
 const empty = document.querySelector('#empty');
 const expand = document.querySelector('#expand');
+const groups = [...document.querySelectorAll('.triage button')];
+let selected = null;
 const cards = [...document.querySelectorAll('.cards button')];
 const rows = [...document.querySelectorAll('details')].map(node => ({
   node, severity:node.querySelector('.badge').textContent,
@@ -222,12 +253,16 @@ function labelExpand() {
 }
 function filter() {
   const q = search.value.toLowerCase();
+  const group = selected?.dataset.group;
   let n = 0;
   for (const row of rows) {
-    row.node.hidden = (severity!=='' && row.severity!==severity) || !row.text.includes(q);
+    const data = row.node.dataset;
+    const excluded = group && (data.gating!=='true' || (group!=='all' && data[group]!==selected.value));
+    row.node.hidden = excluded || (severity!=='' && row.severity!==severity) || !row.text.includes(q);
     if (!row.node.hidden) n++;
   }
   for (const card of cards) card.setAttribute('aria-pressed',String(card.value===severity));
+  for (const button of groups) button.setAttribute('aria-pressed',String(button===selected));
   count.textContent = n+' of '+total;
   empty.hidden = n>0;
   labelExpand();
@@ -236,8 +271,12 @@ for (const card of cards) {
   card.disabled = false;
   card.onclick = () => { severity = card.value===severity ? '' : card.value; filter(); };
 }
+for (const button of groups) {
+  button.disabled = false;
+  button.onclick = () => { selected = button===selected ? null : button; filter(); };
+}
 search.oninput = filter;
-document.querySelector('#clear').onclick = () => { search.value=''; severity=''; filter(); search.focus(); };
+document.querySelector('#clear').onclick = () => { search.value=''; severity=''; selected=null; filter(); search.focus(); };
 expand.onclick = () => {
   const open = rows.some(r => !r.node.hidden && !r.node.open);
   for (const row of rows) if (!row.node.hidden) row.node.open=open;

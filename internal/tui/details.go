@@ -160,6 +160,13 @@ func (m *screen) details(w int) []string {
 		field("Commit", c.Commit)
 		field("Repository ID", c.Repo.ID)
 	}
+	if m.detail {
+		if file, repo := m.destinations(); repo != "" {
+			section("WEB")
+			field("File", file)
+			field("Repository", repo)
+		}
+	}
 	return rows
 }
 
@@ -193,25 +200,27 @@ func (m *screen) expanded(w int) []string {
 }
 
 func (m *screen) guide(w int) []string {
-	hints := [][2]string{
-		{"↑ ↓   j k", "Move through findings or scroll the open detail"},
-		{"pgup/down", "Move a page at a time"},
-		{"home   end", "Jump to the beginning or end"},
-		{"enter", "Expand the selection or return to the list"},
-		{"/", "Match part of a repository, path or rule"},
-		{"s", "Cycle severity · all, high, medium, low, info"},
-		{"r   g", "Group by repository or rule · repeat to reset"},
-		{"c", "Switch between findings and coverage"},
-		{"e", "Export filtered findings and full coverage to a new file"},
-		{"esc", "Back or clear filters and grouping"},
-		{"ctrl+c", "Cancel a scan and inspect the partial report · again to quit"},
-		{"q", "Quit · the scan exit status is preserved"},
+	hints := [][3]string{
+		{"Navigate", "↑ ↓   j k", "Move between rows or scroll full details"},
+		{"", "pgup/down", "Move a page · home / end jump to first / last"},
+		{"", "enter", "Expand details or return to the list"},
+		{"", "c", "Switch between findings and coverage"},
+		{"Layout", "[   ]", "Narrow or widen the list in split view"},
+		{"", "tab", "Switch between full list and split view"},
+		{"Filter", "/", "Search repository, path, rule or subject"},
+		{"", "s", "Cycle severity · all, high, medium, low, info"},
+		{"", "f", "Toggle gating findings only after the scan"},
+		{"", "r   g", "Group by repository or rule · repeat to reset"},
+		{"", "esc", "Go back or clear filters and grouping"},
+		{"Results", "o", "Open the file at the scanned revision online"},
+		{"", "O", "Open the repository online · Shift + o"},
+		{"", "e", "Export filtered findings and full coverage"},
 	}
-	rows := []string{"", m.label("Keyboard shortcuts", white)}
-	for y := range m.bodyHeight() {
+	rows := []string{m.label("Keyboard shortcuts", white)}
+	for y := range m.bodyHeight() + 1 {
 		s := ""
 		if y < len(hints) {
-			s = m.label(pad(hints[y][0], 15), teal) + m.text(hints[y][1])
+			s = m.label(pad(hints[y][0], 13), white) + m.label(pad(hints[y][1], 13), teal) + m.text(hints[y][2])
 		}
 		rows = append(rows, m.fit(s, w))
 	}

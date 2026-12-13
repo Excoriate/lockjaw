@@ -56,7 +56,7 @@ func render(t *testing.T, r model.Report, format, show string) string {
 func TestAllProjectionsKeepCoverageAndEvidence(t *testing.T) {
 	r := fixture()
 	before, _ := json.Marshal(r)
-	for _, format := range []string{"table", "json", "yaml", "md", "html", "csv", "sarif"} {
+	for _, format := range []string{"table", "json", "yaml", "md", "html", "csv", "tsv", "sarif"} {
 		t.Run(format, func(t *testing.T) {
 			doc := render(t, r, format, "all")
 			for _, want := range []string{"page unavailable", "access denied", "archived", "versions.tf", "ambiguous input", "archive", "LJ-MOD-001", "LJ-IMG-003", "mutable tag", "production", "pending migration", "Pin the module"} {
@@ -88,7 +88,7 @@ func TestFilteringCannotChangeTheOutcome(t *testing.T) {
 		n                int
 	}{
 		{"", "AcMe", "", 2}, {"", "container.YML", "LOW", 1}, {"", "Lj-MoD", "", 1}, {"", "module", "", 1},
-		{"LJ-IMG-003", "", "high", 0}, {"lj-mod-001", "docs", "", 0}, {"LJ-MOD-001", "vpc", "", 0},
+		{"LJ-IMG-003", "", "high", 0}, {"lj-mod-001", "docs", "", 0}, {"LJ-MOD-001", "vpc", "", 1}, {"LJ-MOD-001", "not-a-module", "", 0},
 	} {
 		got := Filter(r, tc.rule, tc.query, tc.sev)
 		if len(got.Findings) != tc.n || !reflect.DeepEqual(got.Summary, r.Summary) || !reflect.DeepEqual(got.Coverage, r.Coverage) || !reflect.DeepEqual(got.Targets, r.Targets) {
@@ -288,5 +288,17 @@ func TestSARIFLocalAndUnnamedRemote(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q", want)
 		}
+	}
+}
+
+func TestCompactKeepsDuplicateNamesQualified(t *testing.T) {
+	r := fixture()
+	a := r.Findings[0]
+	b := a
+	b.Repo.Project = "another"
+	r.Findings = []model.Finding{a, b, a}
+	text := compact(r)
+	if strings.Count(text, a.Repo.Label()) != 2 || strings.Count(text, b.Repo.Label()) != 1 || !strings.Contains(text, "prod/main file#1.tf:9") {
+		t.Fatal(text)
 	}
 }

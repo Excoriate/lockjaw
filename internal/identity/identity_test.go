@@ -22,8 +22,13 @@ func response(status int, body string) *http.Response {
 // These tests never inherit a developer's credentials or call cloud services.
 func isolate(t *testing.T) {
 	t.Helper()
-	t.Setenv("ADO_TOKEN", "")
-	t.Setenv("GITHUB_TOKEN", "")
+	for _, name := range []string{
+		"AZURE_DEVOPS_EXT_PAT", "SYSTEM_ACCESSTOKEN", "AZDO_PERSONAL_ACCESS_TOKEN",
+		"AZURE_DEVOPS_TOKEN", "AZURE_DEVOPS_PAT", "AZDO_PAT", "ADO_PAT", "ADO_TOKEN",
+		"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+	} {
+		t.Setenv(name, "")
+	}
 	transport := client.Transport
 	t.Cleanup(func() { client.Transport = transport })
 	client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
@@ -43,9 +48,8 @@ func request(t *testing.T, method, address string) *http.Request {
 
 func TestRequiredToken(t *testing.T) {
 	isolate(t)
-	for _, name := range []string{"GH_TOKEN", "AZURE_DEVOPS_EXT_PAT", "SYSTEM_ACCESSTOKEN"} {
-		t.Setenv(name, "ignored")
-	}
+	t.Setenv("UNRELATED_TOKEN", "ignored")
+	t.Setenv("GH_ENTERPRISE_TOKEN", "ignored")
 	for platform, name := range map[string]string{"gh": "GITHUB_TOKEN", "ado": "ADO_TOKEN"} {
 		t.Run(platform, func(t *testing.T) {
 			for _, value := range []string{"", "sensitive\r\n", " sensitive"} {
@@ -70,6 +74,10 @@ func TestAuthorizeSharedToken(t *testing.T) {
 	jwt := encode(`{"alg":"RS256"}`) + "." + encode(`{"sub":"fixture"}`) + "." + encode("synthetic")
 	for _, tc := range []struct{ platform, url, name, value, scheme string }{
 		{"ado", "https://dev.azure.com/acme/_apis/git/repositories", "ADO_TOKEN", "first", "Basic"},
+		{"ado", "https://dev.azure.com/acme/_apis/git/repositories", "SYSTEM_ACCESSTOKEN", "opaque-job-token", "Bearer"},
+		{"ado", "https://dev.azure.com/acme/_apis/git/repositories", "AZURE_DEVOPS_EXT_PAT", "example", "Basic"},
+		{"ado", "https://dev.azure.com/acme/_apis/git/repositories", "AZURE_DEVOPS_TOKEN", jwt, "Bearer"},
+		{"gh", "https://api.github.com/orgs/acme/repos", "GH_TOKEN", "example", "Bearer"},
 		{"ado", "https://dev.azure.com/acme/_apis/git/repositories", "ADO_TOKEN", jwt, "Bearer"},
 		{"gh", "https://api.github.com/orgs/acme/repos", "GITHUB_TOKEN", "first", "Bearer"},
 	} {
@@ -257,5 +265,36 @@ func TestIdentityResponseBoundary(t *testing.T) {
 		if _, err := readJSON(request(t, "GET", "https://api.github.com/user"), new(any)); err == nil || strings.Contains(err.Error(), "sensitive") {
 			t.Error("expected redacted malformed response")
 		}
+	}
+}
+
+func TestTokenPrecedence(t *testing.T) {
+	isolate(t)
+	for _, tc := range []struct {
+		platform, base string
+		order          []string
+	}{
+		{"gh", "", []string{"GH_TOKEN", "GITHUB_TOKEN"}},
+		{"gh", "https://example.org/api/v3", []string{"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_TOKEN"}},
+		{"ado", "", []string{"AZURE_DEVOPS_EXT_PAT", "SYSTEM_ACCESSTOKEN", "AZDO_PERSONAL_ACCESS_TOKEN",
+			"AZURE_DEVOPS_TOKEN", "AZURE_DEVOPS_PAT", "AZDO_PAT", "ADO_PAT", "ADO_TOKEN"}},
+	} {
+		t.Run(tc.platform+tc.base, func(t *testing.T) {
+			for _, name := range tc.order {
+				t.Setenv(name, "fixture")
+			}
+			for _, name := range tc.order {
+				c, err := Resolve(t.Context(), tc.platform, "acme", tc.base)
+				if err != nil || c.Label != name {
+					t.Fatalf("want %s, got %s (%v)", name, c.Label, err)
+				}
+				t.Setenv(name, " private")
+				c, err = Resolve(t.Context(), tc.platform, "acme", tc.base)
+				if err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "private") || c.Authorize != nil {
+					t.Fatalf("malformed %s triggered fallback or disclosure", name)
+				}
+				t.Setenv(name, "")
+			}
+		})
 	}
 }

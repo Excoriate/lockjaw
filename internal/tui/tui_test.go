@@ -343,3 +343,203 @@ func TestQuitDuringScanWaitsForPublication(t *testing.T) {
 		t.Fatal("quit discarded the cancelled scan")
 	}
 }
+
+func TestOpenSelectedSource(t *testing.T) {
+	r := sample()
+	sha := strings.Repeat("a", 40)
+	r.Coverage[0].Commit = sha
+	m := replay(r)
+	var opened []string
+	m.open = func(url string) error {
+		opened = append(opened, url)
+		return nil
+	}
+	checkView(t, m, "o open file", "O open repo")
+	cmd := key(m, 'o')
+	if cmd == nil || len(opened) != 0 || key(m, 'O') != nil {
+		t.Fatal("expected one pending browser request")
+	}
+	key(m, 'j')
+	m.Update(cmd())
+	checkView(t, m, "Sent link to browser", "LJ-IMG-003")
+	if key(m, 'o') != nil {
+		t.Fatal("opened a file without a scanned revision")
+	}
+	checkView(t, m, "No link to the scanned revision")
+	m.Update(key(m, 'O')())
+	key(m, 'c')
+	if key(m, 'O') != nil {
+		t.Fatal("opened a discovery row")
+	}
+	key(m, 'j')
+	key(m, tea.KeyEnter)
+	m.Update(key(m, 'O')())
+	if key(m, 'o') != nil {
+		t.Fatal("opened a finding from coverage")
+	}
+	file := "https://github.com/cedar/network/blob/" + sha + "/prod/main.tf#L9"
+	if !reflect.DeepEqual(opened, []string{file, "https://github.com/cedar/docs", "https://github.com/cedar/private"}) {
+		t.Fatal(opened)
+	}
+	key(m, 'c')
+	key(m, tea.KeyHome)
+	key(m, tea.KeyEnter)
+	key(m, tea.KeyEnd)
+	checkView(t, m, "WEB", "https://github.com/cedar/network", "#L9")
+	if !strings.Contains(strings.Join(strings.Fields(m.View().Content), ""), file) {
+		t.Fatal("source URL was truncated")
+	}
+	m.open = func(string) error { return errors.New("private error\x1b[2J") }
+	m.Update(key(m, 'o')())
+	checkView(t, m, "Browser failed", "EXIT 4")
+	if strings.Contains(m.View().Content, "private error") {
+		t.Fatal("echoed opener error")
+	}
+}
+
+func TestBrowserRequiresIntentAndSafeSelection(t *testing.T) {
+	m := replay(sample())
+	for _, mode := range []rune{'?', '/', 'e'} {
+		key(m, mode)
+		for _, k := range "oOf[]" {
+			if key(m, k) != nil {
+				t.Fatalf("shortcut %c active in %c", k, mode)
+			}
+		}
+		key(m, tea.KeyEsc)
+	}
+	if _, cmd := m.Update(tea.KeyPressMsg{Code: 'O', Text: "O", IsRepeat: true}); cmd != nil {
+		t.Fatal("repeat launched browser")
+	}
+	for _, repo := range []model.Repo{
+		{Platform: "local", Name: "offline", ID: "/tmp/offline"},
+		{Platform: "gh", Org: "cedar", Name: "network", URL: "https://example.org"},
+		{Platform: "gh", Org: "cedar", Name: "a\u200b\ufeff\u2060b"},
+	} {
+		r := sample()
+		r.Coverage[0].Repo, r.Findings[0].Repo = repo, repo
+		r.Coverage[0].Commit = strings.Repeat("a", 40)
+		m = replay(r)
+		if key(m, 'O') != nil || key(m, 'o') != nil {
+			t.Fatal("unsafe or local destination")
+		}
+		checkView(t, m, "No web link")
+	}
+	m = &screen{width: 80, height: 24, noColor: true}
+	if key(m, 'o') != nil || key(m, 'O') != nil {
+		t.Fatal("opened an unsettled row")
+	}
+	key(m, 'f')
+	checkView(t, m, "after the scan")
+}
+
+func TestGatingFilterAndExport(t *testing.T) {
+	r := sample()
+	for _, disposition := range []string{"accepted", "suppressed", "suppressed-untrusted", "gating"} {
+		f := r.Findings[0]
+		f.Disposition, f.Fingerprint = disposition, disposition
+		r.Findings = append(r.Findings, f)
+	}
+	r.Summary.Gating, r.Summary.BySeverity["HIGH"] = 3, 5
+	m := replay(r)
+	key(m, 'f')
+	checkView(t, m, "Gating", "1/3", "EXIT 4", "Coverage incomplete")
+	var exported model.Report
+	m.export = func(r model.Report, _ string) error { exported = r; return nil }
+	key(m, 'e')
+	checkView(t, m, ".tsv", ".txt")
+	m.Update(tea.PasteMsg{Content: "selected.tsv"})
+	key(m, tea.KeyEnter)
+	want := r
+	want.Findings = []model.Finding{r.Findings[0], r.Findings[4], r.Findings[5]}
+	if !reflect.DeepEqual(exported, want) || !reflect.DeepEqual(m.result, r) || len(r.Findings) != 6 {
+		t.Fatal("filter changed coverage, disposition, export order or decision")
+	}
+	key(m, '/')
+	m.Update(tea.PasteMsg{Content: "deployer"})
+	key(m, tea.KeyEnter)
+	checkView(t, m, "No matches", "3 gating")
+	key(m, 'f')
+	checkView(t, m, "LJ-IMG-003", "1/1", "EXIT 4")
+	key(m, tea.KeyEsc)
+	checkView(t, m, "2/6", "LJ-IMG-003")
+}
+
+func TestResizeListAndDetails(t *testing.T) {
+	r := sample()
+	r.Findings[1].Repo = model.Repo{Platform: "ado", Org: strings.Repeat("umbrella", 8), Project: "Applications", Name: "service-web"}
+	r.Coverage[1].Repo = r.Findings[1].Repo
+	r.Coverage[1].Commit = strings.Repeat("b", 40)
+	m := replay(r)
+	key(m, 'j')
+	divider := func() int {
+		for line := range strings.SplitSeq(ansi.Strip(m.View().Content), "\n") {
+			if prefix, _, ok := strings.Cut(line, "│"); ok {
+				return ansi.StringWidth(prefix)
+			}
+		}
+		return 0
+	}
+	for _, width := range []int{200, 80, 115} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		checkView(t, m, "service-web", "2/2", "tab list", "[ ] resize", "o open file", "? help", "q quit")
+		defaultWidth := divider()
+		if defaultWidth < width*4/10 {
+			t.Fatal("list capped", defaultWidth)
+		}
+		key(m, ']')
+		wider := divider()
+		if wider <= defaultWidth {
+			t.Fatal("list did not widen")
+		}
+		key(m, tea.KeyTab)
+		checkView(t, m, "tab split", "service-web", "2/2")
+		if divider() != 0 {
+			t.Fatal("full list still split")
+		}
+		key(m, tea.KeyEnter)
+		checkView(t, m, "Repository", "service-web", "LJ-IMG-003")
+		key(m, tea.KeyEsc)
+		key(m, tea.KeyTab)
+		if divider() != wider {
+			t.Fatal("split width lost")
+		}
+		key(m, '[')
+		key(m, '[')
+		if divider() >= defaultWidth {
+			t.Fatal("list did not narrow")
+		}
+		key(m, ']')
+		key(m, '?')
+		checkView(t, m, "Narrow or widen", "full list", "Shift + o", "Export filtered", "ctrl+c")
+		key(m, '?')
+	}
+}
+
+func TestCancelFilterRestoresSelection(t *testing.T) {
+	m := replay(sample())
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	key(m, tea.KeyEnd)
+	checkView(t, m, "2/2", "LJ-IMG-003")
+	key(m, '/')
+	for _, k := range "qf[]?rgc" {
+		key(m, k)
+	}
+	checkView(t, m, "No matches")
+	key(m, tea.KeyEsc)
+	checkView(t, m, "2/2", "LJ-IMG-003")
+}
+
+func TestFixedSubsetAndLongNames(t *testing.T) {
+	r := sample()
+	r.Findings = r.Findings[:1]
+	m := replay(r)
+	if !strings.Contains(m.View().Content, "Subset 1 of 2") {
+		t.Fatal("fixed subset looks like a full report")
+	}
+	a := shortName("infrastructure-team-service-development", 19)
+	b := shortName("infrastructure-team-service-production", 19)
+	if a == b || !strings.HasPrefix(b, "infra") || !strings.HasSuffix(a, "ment") || ansi.StringWidth(b) != 19 {
+		t.Fatal(a, b)
+	}
+}

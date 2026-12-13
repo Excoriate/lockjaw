@@ -37,9 +37,9 @@ provide the output of `lockjaw skills show` for the specific skill instead.
 > Leave the repository untouched.
 
 [lockjaw-audit](../../skills/lockjaw-audit/SKILL.md) keeps the target narrow.
-For a remote audit, name the exact scope. Make only the corresponding
-`GITHUB_TOKEN` or `ADO_TOKEN` available to the process through your usual
-secret manager. Keep secrets out of the conversation.
+For a remote audit, name the exact scope. Provide only the corresponding
+[environment token](getting-started.md#read-remote-repositories) through
+your usual secret manager. Keep secrets out of the conversation.
 
 ## Hand off a saved result
 

@@ -96,6 +96,16 @@ type Finding struct {
 	Disposition string            `json:"disposition"`
 	Suppression *Suppression      `json:"suppression,omitempty"`
 }
+
+// Gating reports the decision already made by policy, including expired exceptions.
+func (f Finding) Gating() bool {
+	switch f.Disposition {
+	case "gating", "expired", "suppressed-untrusted":
+		return true
+	}
+	return false
+}
+
 type Rule struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`

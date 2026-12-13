@@ -71,15 +71,19 @@ func jsonOutput(name string, v any) int {
 
 func export(r model.Report, name string) error {
 	format := strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
-	if format != "json" && format != "md" && format != "html" && format != "yaml" && format != "csv" && format != "sarif" {
-		return errors.New("use .json, .md, .html, .yaml, .csv or .sarif")
+	if format == "txt" {
+		format = "compact"
 	}
-	if _, err := os.Lstat(name); !os.IsNotExist(err) {
-		return errors.New("choose a new path to avoid replacing an existing file")
+	if format != "tsv" && format != "compact" && format != "json" && format != "md" && format != "html" && format != "yaml" && format != "csv" && format != "sarif" {
+		return errors.New("use .txt, .tsv, .json, .md, .html, .yaml, .csv or .sarif")
 	}
 	b, err := report.Render(r, format, "all")
 	if err != nil {
 		return err
 	}
-	return publish(name, b, false)
+	err = publish(name, b, false)
+	if errors.Is(err, os.ErrExist) {
+		return errors.New("choose a new path to avoid replacing an existing file")
+	}
+	return err
 }

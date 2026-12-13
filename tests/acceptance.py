@@ -145,8 +145,75 @@ class Lockjaw(unittest.TestCase):
 
     def test_missing_tokens_report_both_platforms(self):
         p = self.call(3, "scan", "gh:example", "ado:example", "-f", "json")
-        self.assertIn(b"GITHUB_TOKEN", p.stderr)
-        self.assertIn(b"ADO_TOKEN", p.stderr)
+        for name in (b"GH_TOKEN", b"GITHUB_TOKEN", b"AZURE_DEVOPS_EXT_PAT", b"ADO_TOKEN",
+                     b"SYSTEM_ACCESSTOKEN", b"AZDO_PERSONAL_ACCESS_TOKEN", b"AZURE_DEVOPS_TOKEN"):
+            self.assertIn(name, p.stderr)
+
+    def test_invalid_export_does_not_switch_accounts(self):
+        for target, name, alternate in [("gh:example", "GH_TOKEN", "GITHUB_TOKEN"),
+                                        ("ado:example", "AZURE_DEVOPS_EXT_PAT", "ADO_TOKEN")]:
+            self.env[name] = " invalid-identity"
+            self.env[alternate] = " alternate-identity"
+            p = self.call(3, "scan", target, "-f", "json")
+            self.assertIn(name.encode(), p.stderr)
+            self.assertNotIn(alternate.encode(), p.stderr)
+            self.assertNotIn(b"-identity", p.stderr + p.stdout)
+
+    def test_first_screen_fits_a_small_terminal(self):
+        help_text = self.call(0).stdout
+        for word in (b"ado:org/My Project", b"gh:owner/repo --open", b"--html", b"--plain", b"resize"):
+            self.assertIn(word, help_text)
+        lines = help_text.decode().splitlines()
+        self.assertLessEqual(len(lines), 22)  # Leave room for the command and prompt.
+        for line in lines:
+            self.assertLess(len(line), 80, line)
+
+    def test_plain_html_and_spreadsheet_routes(self):
+        before = self.save_harbor()
+        short = self.call(1, "view", before, "--plain", "--gating").stdout
+        self.assertIn(b"Showing 6 of 11 findings.", short)
+        self.assertEqual(short.count(b"LJ-"), 6)
+        self.assertIn(b".github/workflows/plan.yml:12", short)
+        self.assertNotIn(b"Evidence", short)
+        self.assertEqual(short, self.call(1, "scan", HARBOR, "-f", "compact", "--gating").stdout)
+        tsv = self.call(1, "view", before, "-f", "tsv", "--gating").stdout.decode()
+        rows = list(csv.DictReader(tsv.splitlines(), delimiter="\t"))
+        self.assertEqual(len([r for r in rows if r["kind"] == "finding"]), 6)
+        self.assertTrue(all(r["gating"] == "6" and r["original_count"] == "11" for r in rows))
+        dest = self.home / "Team #1.html"
+        self.call(1, "view", before, "--html", dest)
+        self.assertEqual(dest.read_bytes(), self.call(1, "view", before, "-f", "html").stdout)
+        self.assertEqual(dest.stat().st_mode & 0o077, 0)
+        self.call(4, "scan", HARBOR.parent / "incomplete", "--html", dest)
+        self.assertIn(b"unfinished.tf", dest.read_bytes())
+        for conflict in (["--plain", "--open"], ["--plain", "-f", "json"],
+                         ["--open", "-o", "unsafe.command"], ["--html", "bad.txt"],
+                         ["--html", "test.html", "-o", "other"]):
+            self.call(2, "scan", HARBOR, *conflict)
+
+    def test_saved_repo_and_policy_cannot_disagree(self):
+        path = self.save_harbor()
+        data = path.read_bytes()
+        for change in ("name", "url", "gate", "disposition", "hidden", "suppressed", "counts"):
+            r = json.loads(data)
+            if change == "gate":
+                r["options"]["fail_on"] = r["summary"]["gate"] = "none"
+            elif change == "hidden":
+                r["findings"] = []
+                r["summary"]["by_severity"].update(HIGH=0, MEDIUM=0, LOW=0, INFO=11)
+            elif change == "suppressed":
+                r["findings"][0]["disposition"] = "suppressed"
+                r["summary"]["gating"] -= 1
+            elif change == "counts":
+                r["targets"][0]["repos"].update(judged=0, skipped=1)
+            elif change == "disposition":
+                for row in r["findings"]:
+                    row["disposition"] = "reported"
+                r["summary"].update(exit_code=0, gating=0)
+            else:
+                r["findings"][0]["repo"][change] = "changed"
+            path.write_text(json.dumps(r))
+            self.call(2, "view", path, "--plain")
 
     def test_view_preserves_gate_and_rejects_false_success(self):
         path = self.save_harbor()

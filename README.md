@@ -58,27 +58,41 @@ The script installs to `~/.local/bin`. Inspect it before running. For a
 repeatable build, [choose a revision](docs/guides/getting-started.md#choose-a-revision).
 Once installed, local scans need no account, checkout helper or Terraform binary.
 
-## Run once, share the result
+## Choose a view
 
-```sh
-lockjaw scan . -f json -o review.json
-lockjaw view review.json -f html -o review.html
-```
+Use the same target in every view. Quote the whole target if a project name
+contains spaces. Use `ado:org` or `gh:owner` to scan all visible repositories.
 
-Open `review.html` in a browser to search, filter and print the report offline.
-Keep the JSON to reopen the terminal view or export YAML, CSV, Markdown or SARIF.
-Both commands return the scan outcome. **Exit 1** means the gate failed.
-**Exit 4** means some coverage is missing. Both can produce useful reports.
+| What you need | Command |
+| --- | --- |
+| Interactive terminal | `lockjaw scan 'ado:org/My Project'` |
+| Open an HTML report now | `lockjaw scan gh:owner/repo --open` |
+| Save and open a project report | `lockjaw scan 'ado:org/My Project' --html audit.html --open` |
+| Copy gate failures into a ticket | `lockjaw scan gh:owner/repo --plain --gating` |
+| Open in a spreadsheet | `lockjaw scan . -f tsv -o audit.tsv` |
+| Keep a full audit for later | `lockjaw scan . -f json -o review.json` |
+| Reopen without scanning | `lockjaw view review.json --open` |
+
+In the terminal, press **[** or **]** to resize the list, **Tab** to expand it
+and **Enter** for details. Press **o** for the file at the scanned revision
+or **Shift+O** for the repository. Press **?** for all shortcuts.
+
+The HTML report ranks the repositories and rules behind the most gate
+failures. Select a group to focus on those findings. Coverage stays visible.
+Keep the JSON to reopen in the terminal or export YAML, CSV, Markdown or SARIF.
+**Exit 1** means the gate failed. **Exit 4** means some coverage is missing.
+Both can produce useful reports.
 
 For remote scans, supply just the token for the selected service through your
 environment. Use a read-only token and replace the example names with your own.
 
 | With this variable | Try this command |
 | --- | --- |
-| `ADO_TOKEN` | `lockjaw scan ado:contoso/Platform` |
-| `GITHUB_TOKEN` | `lockjaw scan gh:acme/infra` |
+| `AZURE_DEVOPS_EXT_PAT`, `AZURE_DEVOPS_TOKEN` or `ADO_TOKEN` | `lockjaw scan ado:contoso/Platform` |
+| `GH_TOKEN` or `GITHUB_TOKEN` | `lockjaw scan gh:acme/infra` |
 | Both | `lockjaw scan ado:contoso gh:acme -v -f html -o fleet.html` |
 
+Already have a pipeline or Terraform provider token? Check the [accepted names and precedence](docs/guides/getting-started.md#read-remote-repositories).
 Discovery reflects the token's visibility. Use [an expected inventory](docs/guides/getting-started.md#check-what-was-read)
 to catch a missing repository. Remote scans read source into a private local cache.
 Use `--no-cache` to avoid saving those inputs.

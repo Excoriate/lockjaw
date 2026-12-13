@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Excoriate/lockjaw/internal/links"
 	"github.com/Excoriate/lockjaw/internal/model"
 )
 
@@ -22,10 +23,14 @@ func cell(s string) string {
 	return Text(s)
 }
 
-func csvReport(r model.Report) ([]byte, error) {
+func delimited(r model.Report, format string) ([]byte, error) {
 	var buf bytes.Buffer
+	index := links.New(r)
 	w := csv.NewWriter(&buf)
-	header := strings.Fields("kind target repository repo_id commit discovery inventory_basis discovered skipped judged read analysis reason missing gaps recovered rule name severity path line subject exposure evidence fix fingerprint partial preview disposition suppression coverage_complete gate exit_code original_count exported_count gating")
+	if format == "tsv" {
+		w.Comma = '\t'
+	}
+	header := strings.Fields("kind target repository repo_id commit discovery inventory_basis discovered skipped judged read analysis reason missing gaps recovered rule name severity path line subject exposure evidence fix fingerprint partial preview disposition suppression coverage_complete gate exit_code original_count exported_count gating repository_url file_url")
 	if err := w.Write(header); err != nil {
 		return nil, err
 	}
@@ -59,7 +64,7 @@ func csvReport(r model.Report) ([]byte, error) {
 			return nil, err
 		}
 		write(map[string]string{
-			"kind": "coverage", "target": c.Target, "repository": c.Repo.Label(), "repo_id": c.Repo.ID, "commit": c.Commit, "read": c.Read,
+			"kind": "coverage", "repository_url": index.Repository(c.Repo), "target": c.Target, "repository": c.Repo.Label(), "repo_id": c.Repo.ID, "commit": c.Commit, "read": c.Read,
 			"analysis": c.Analysis, "reason": c.Reason, "recovered": c.Recovered, "missing": string(missing), "gaps": string(gaps),
 		})
 	}
@@ -76,7 +81,7 @@ func csvReport(r model.Report) ([]byte, error) {
 			}
 		}
 		write(map[string]string{
-			"kind": "finding", "repository": f.Repo.Label(), "repo_id": f.Repo.ID, "rule": f.Rule, "name": f.Name, "severity": f.Severity,
+			"kind": "finding", "repository_url": index.Repository(f.Repo), "file_url": index.File(f), "repository": f.Repo.Label(), "repo_id": f.Repo.ID, "rule": f.Rule, "name": f.Name, "severity": f.Severity,
 			"path": f.Path, "line": strconv.Itoa(f.Line), "subject": f.Subject, "exposure": string(exposure), "evidence": f.Evidence,
 			"fix": f.Fix, "fingerprint": f.Fingerprint, "partial": strconv.FormatBool(f.Partial), "preview": strconv.FormatBool(f.Preview),
 			"disposition": f.Disposition, "suppression": string(suppression),

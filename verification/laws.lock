@@ -37,13 +37,13 @@
   "write-overrides-cancel": "6ef7d4c3a61bca176c15d4b630e664461e311cd3e709b2a70f8f4e64112398b4"
  },
  "correspondence": {
-  "go-policy": "7c5325e30a790234dd3d6ea65afcc251dd8678e2dd01bde1f86c08e93f435c8c",
-  "reach-abort": "7c5325e30a790234dd3d6ea65afcc251dd8678e2dd01bde1f86c08e93f435c8c",
-  "reach-cancelled": "7c5325e30a790234dd3d6ea65afcc251dd8678e2dd01bde1f86c08e93f435c8c",
-  "reach-complete": "7c5325e30a790234dd3d6ea65afcc251dd8678e2dd01bde1f86c08e93f435c8c",
-  "reach-delivery-failure": "7c5325e30a790234dd3d6ea65afcc251dd8678e2dd01bde1f86c08e93f435c8c",
-  "reach-partial": "7c5325e30a790234dd3d6ea65afcc251dd8678e2dd01bde1f86c08e93f435c8c",
-  "scan-outcome": "7c5325e30a790234dd3d6ea65afcc251dd8678e2dd01bde1f86c08e93f435c8c"
+  "go-policy": "92fff9f9f8b6443ac1da6126393137079c25a4e7c5beeb48145a530e3d954c6a",
+  "reach-abort": "92fff9f9f8b6443ac1da6126393137079c25a4e7c5beeb48145a530e3d954c6a",
+  "reach-cancelled": "92fff9f9f8b6443ac1da6126393137079c25a4e7c5beeb48145a530e3d954c6a",
+  "reach-complete": "92fff9f9f8b6443ac1da6126393137079c25a4e7c5beeb48145a530e3d954c6a",
+  "reach-delivery-failure": "92fff9f9f8b6443ac1da6126393137079c25a4e7c5beeb48145a530e3d954c6a",
+  "reach-partial": "92fff9f9f8b6443ac1da6126393137079c25a4e7c5beeb48145a530e3d954c6a",
+  "scan-outcome": "92fff9f9f8b6443ac1da6126393137079c25a4e7c5beeb48145a530e3d954c6a"
  },
  "manifest": "verification/obligations.toml",
  "obligations": {

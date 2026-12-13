@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Excoriate/lockjaw/internal/browser"
 	"github.com/Excoriate/lockjaw/internal/cache"
 	"github.com/Excoriate/lockjaw/internal/identity"
 	"github.com/Excoriate/lockjaw/internal/model"
@@ -127,39 +128,70 @@ func consistent(r model.Report) bool {
 	if len(r.Targets) == 0 || r.Options.FailOn != r.Summary.Gate || !slices.Contains([]string{"none", "high", "medium", "low"}, r.Summary.Gate) {
 		return false
 	}
-	total := 0
-	for _, severity := range []string{"HIGH", "MEDIUM", "LOW", "INFO"} {
-		count, ok := r.Summary.BySeverity[severity]
-		if !ok || count < 0 {
-			return false
-		}
-		total += count
-	}
-	observed := map[string]bool{}
+	observed := make(map[model.Repo]bool)
+	rows := make(map[string]model.Counts)
 	for _, row := range r.Coverage {
-		if row.Read == "complete" || row.Read == "partial" {
-			observed[row.Repo.Key()] = true
-		}
-	}
-	counts := map[string]int{}
-	gating := 0
-	for _, f := range r.Findings {
-		if !observed[f.Repo.Key()] || model.Rank(f.Severity) == 0 || f.Line < 1 || len(f.Fingerprint) != 64 {
-			return false
-		}
-		counts[f.Severity]++
-		if counts[f.Severity] > r.Summary.BySeverity[f.Severity] {
-			return false
-		}
-		switch f.Disposition {
-		case "gating", "expired", "suppressed-untrusted":
-			gating++
-		case "reported", "accepted", "suppressed":
+		n := rows[row.Target]
+		n.Discovered++
+		switch row.Read {
+		case "complete", "partial":
+			n.Judged++
+			observed[row.Repo] = true
+		case "skipped":
+			n.Skipped++
+		case "failed":
 		default:
 			return false
 		}
+		rows[row.Target] = n
 	}
-	return gating <= r.Summary.Gating && r.Summary.Gating-gating <= total-len(r.Findings)
+	for _, t := range r.Targets {
+		if rows[t.Target] != t.Repos {
+			return false
+		}
+		delete(rows, t.Target)
+	}
+	return len(rows) == 0 && consistentDecisions(r, observed)
+}
+
+func consistentDecisions(r model.Report, observed map[model.Repo]bool) bool {
+	counts := map[string]int{}
+	gating := 0
+	for _, f := range r.Findings {
+		if !observed[f.Repo] || model.Rank(f.Severity) == 0 || f.Severity != strings.ToUpper(f.Severity) || f.Line < 1 || len(f.Fingerprint) != 64 {
+			return false
+		}
+		counts[f.Severity]++
+		// Baselines and suppressions cannot promote a below-threshold row.
+		_, eligible := policy.Decide(f.Severity, f.Preview, r.Options, "", false, false, false)
+		if eligible == (f.Disposition == "reported") {
+			return false
+		}
+		if f.Suppression == nil && slices.Contains([]string{"expired", "suppressed", "suppressed-untrusted"}, f.Disposition) {
+			return false
+		}
+		if f.Gating() {
+			gating++
+		} else if !slices.Contains([]string{"reported", "accepted", "suppressed"}, f.Disposition) {
+			return false
+		}
+	}
+	// Only omitted rows at eligible severities could account for further
+	// gate failures. Do not infer hidden preview or suppression status.
+	if gating > r.Summary.Gating {
+		return false
+	}
+	remaining := r.Summary.Gating - gating
+	for _, severity := range []string{"HIGH", "MEDIUM", "LOW", "INFO"} {
+		n, ok := r.Summary.BySeverity[severity]
+		if !ok || n < counts[severity] {
+			return false
+		}
+		if _, ok := policy.Decide(severity, false, r.Options, "", false, false, false); ok {
+			remaining -= min(remaining, n-counts[severity])
+		}
+	}
+	return remaining == 0
 }
 
 // Interrupts and the publication cutoff share one owner. A second interrupt
@@ -230,6 +262,14 @@ func (o options) replacesInput() bool {
 	return false
 }
 
+func (o options) selectFindings(r model.Report) model.Report {
+	r = report.Filter(r, o.rule, o.filter, o.severity)
+	if o.gating {
+		r.Findings = slices.DeleteFunc(r.Findings, func(f model.Finding) bool { return !f.Gating() })
+	}
+	return r
+}
+
 func execute(cmd string, o options) int {
 	if o.replacesInput() {
 		return bad(errors.New("choose a different output file to preserve the input"))
@@ -261,7 +301,7 @@ func execute(cmd string, o options) int {
 			return bad(err)
 		}
 		controls.cutoff(&r)
-		final <- report.Filter(r, o.rule, o.filter, o.severity)
+		final <- o.selectFindings(r)
 	} else {
 		run, dir := o.prepare(ctx, cmd == "auth")
 		if cmd == "auth" {
@@ -276,8 +316,8 @@ func execute(cmd string, o options) int {
 		var last time.Time
 		run.Notify = func(e model.Progress) {
 			if useEvents {
-				if len(e.Findings) > 0 && (o.rule != "" || o.filter != "" || o.severity != "") {
-					e.Findings = report.Filter(model.Report{Findings: e.Findings}, o.rule, o.filter, o.severity).Findings
+				if len(e.Findings) > 0 && (o.rule != "" || o.filter != "" || o.severity != "" || o.gating) {
+					e.Findings = o.selectFindings(model.Report{Findings: e.Findings}).Findings
 				}
 				select {
 				case events <- e:
@@ -302,7 +342,7 @@ func execute(cmd string, o options) int {
 				}
 			}
 			controls.cutoff(&r)
-			final <- report.Filter(r, o.rule, o.filter, o.severity)
+			final <- o.selectFindings(r)
 		}()
 	}
 	var r model.Report
@@ -341,7 +381,19 @@ func execute(cmd string, o options) int {
 		}
 	} else {
 		b, err := report.Render(r, o.format, o.show)
+		if o.open && o.output == "" && err == nil {
+			var dir string
+			dir, err = os.MkdirTemp("", "lockjaw-report-*")
+			o.output = filepath.Join(dir, "report.html")
+		}
 		if deliver(o.output, b, err) != 0 {
+			return policy.Exit(false, false, r.Summary.ExitCode == 130, true, false, false, false)
+		}
+		if o.format == "html" && o.output != "" && o.output != "-" && !o.quiet {
+			fmt.Fprintln(os.Stderr, "HTML report:", report.Text(o.output))
+		}
+		if o.open && browser.OpenReport(o.output) != nil {
+			fmt.Fprintln(os.Stderr, "lockjaw: browser unavailable. Open the saved file manually:", report.Text(o.output))
 			return policy.Exit(false, false, r.Summary.ExitCode == 130, true, false, false, false)
 		}
 		if o.output != "" && o.output != "-" && !o.quiet && terminal(os.Stderr) {

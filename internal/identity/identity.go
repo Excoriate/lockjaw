@@ -89,8 +89,22 @@ func (t target) accepts(r *http.Request) bool {
 		(route == "user" || strings.HasPrefix(route, "repos/") || strings.HasPrefix(route, "orgs/"))
 }
 
-// Resolve reads only GITHUB_TOKEN or ADO_TOKEN. The target listing verifies
-// access. A missing or malformed credential never triggers a fallback.
+// Match the native CLI conventions before compatibility aliases.
+func (t target) tokenNames() []string {
+	if t.platform == "ado" {
+		return []string{
+			"AZURE_DEVOPS_EXT_PAT", "SYSTEM_ACCESSTOKEN", "AZDO_PERSONAL_ACCESS_TOKEN",
+			"AZURE_DEVOPS_TOKEN", "AZURE_DEVOPS_PAT", "AZDO_PAT", "ADO_PAT", "ADO_TOKEN",
+		}
+	}
+	if t.base.Path == "/api/v3" {
+		return []string{"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_TOKEN"}
+	}
+	return []string{"GH_TOKEN", "GITHUB_TOKEN"}
+}
+
+// Resolve selects one nonempty variable before workers start. Invalid
+// credentials and denied requests never trigger a retry as another identity.
 func Resolve(ctx context.Context, platform, org, baseURL string) (Credential, error) {
 	if err := ctx.Err(); err != nil {
 		return Credential{}, err
@@ -99,13 +113,16 @@ func Resolve(ctx context.Context, platform, org, baseURL string) (Credential, er
 	if err != nil {
 		return Credential{}, err
 	}
-	name := "GITHUB_TOKEN"
-	if platform == "ado" {
-		name = "ADO_TOKEN"
+	names := t.tokenNames()
+	var name, token string
+	for _, name = range names {
+		token = os.Getenv(name)
+		if token != "" {
+			break
+		}
 	}
-	token := os.Getenv(name)
 	if token == "" {
-		return Credential{}, fmt.Errorf("set %s to a read-only token", name)
+		return Credential{}, fmt.Errorf("set a read-only token in one of %s", strings.Join(names, ", "))
 	}
 	for i := range len(token) {
 		if token[i] < '!' || token[i] > '~' {
@@ -113,7 +130,7 @@ func Resolve(ctx context.Context, platform, org, baseURL string) (Credential, er
 		}
 	}
 	header := "Bearer " + token
-	if platform == "ado" && !jwtShape(token) {
+	if platform == "ado" && name != "SYSTEM_ACCESSTOKEN" && !jwtShape(token) {
 		header = "Basic " + base64.StdEncoding.EncodeToString([]byte(":"+token))
 	}
 	return Credential{Label: name, Authorize: func(ctx context.Context, req *http.Request) error {

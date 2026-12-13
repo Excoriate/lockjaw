@@ -96,7 +96,7 @@ func TestSavedReportAndBaseline(t *testing.T) {
 	if err != nil || len(r.Findings) != 1 || r.Findings[0].Disposition != "accepted" {
 		t.Fatal(r, err)
 	}
-	for _, ext := range []string{"csv", "md", "sarif", "json", "html", "yaml"} {
+	for _, ext := range []string{"txt", "tsv", "csv", "md", "sarif", "json", "html", "yaml"} {
 		out := filepath.Join(dir, "export."+ext)
 		if err := export(r, out); err != nil {
 			t.Fatal(err)
@@ -115,7 +115,7 @@ func TestSavedReportAndBaseline(t *testing.T) {
 			}
 		}
 	}
-	if err := export(r, path+".txt"); err == nil {
+	if err := export(r, path+".unsupported"); err == nil {
 		t.Fatal("unknown format")
 	}
 	if err := publish(path, []byte("lost"), false); err == nil {

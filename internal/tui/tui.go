@@ -12,6 +12,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/Excoriate/lockjaw/internal/browser"
+	"github.com/Excoriate/lockjaw/internal/links"
 	"github.com/Excoriate/lockjaw/internal/model"
 	"github.com/Excoriate/lockjaw/internal/report"
 )
@@ -27,10 +29,13 @@ var ErrInterrupted = errors.New("scan interrupted twice")
 var severities = []string{"", "HIGH", "MEDIUM", "LOW", "INFO"}
 
 type screen struct {
-	events <-chan model.Progress
-	final  <-chan model.Report
-	cancel func()
-	export func(model.Report, string) error
+	events  <-chan model.Progress
+	final   <-chan model.Report
+	cancel  func()
+	export  func(model.Report, string) error
+	open    func(string) error
+	links   links.Index
+	opening bool
 
 	result                                           model.Report
 	latest                                           model.Progress
@@ -43,15 +48,18 @@ type screen struct {
 	coverage                  []model.Coverage
 	selected, covered, scroll int
 	ledger, detail, help      bool
+	listOnly, gating          bool
+	splitOffset               int
 	severity                  int
 	group, query              string
+	filterFocus               string
 	prompt, input, notice     string
 }
 
 // Run leaves stdout and publication to the caller. A small terminal can hand
 // control back before or after consuming the final result.
 func Run(events <-chan model.Progress, final <-chan model.Report, cancel func(), export func(model.Report, string) error, noColor bool) (model.Report, bool, error) {
-	m := &screen{events: events, final: final, cancel: cancel, export: export, noColor: noColor}
+	m := &screen{events: events, final: final, cancel: cancel, export: export, open: browser.Open, noColor: noColor}
 	p := tea.NewProgram(m, tea.WithOutput(os.Stderr), tea.WithoutSignalHandler())
 	_, err := p.Run()
 	if m.interrupted {
@@ -74,6 +82,7 @@ func (m *screen) takeFinal() bool {
 		select {
 		case r := <-m.final:
 			m.result, m.ready = r, true
+			m.links = links.New(r)
 		default:
 		}
 	}
@@ -158,13 +167,19 @@ func (m *screen) filtered() model.Report {
 	if m.prompt == "Filter" {
 		text = m.input
 	}
-	return report.Filter(m.result, "", text, severities[m.severity])
+	r := report.Filter(m.result, "", text, severities[m.severity])
+	if m.gating {
+		r.Findings = slices.DeleteFunc(r.Findings, func(f model.Finding) bool { return !f.Gating() })
+	}
+	return r
 }
 
 // Display grouping never changes export order or the recorded decision.
 func (m *screen) rebuild() {
 	var focus string
-	if m.selected < len(m.rows) && m.detail && !m.ledger {
+	if m.prompt == "Filter" {
+		focus = m.filterFocus
+	} else if m.selected < len(m.rows) && (m.ready || m.detail && !m.ledger) {
 		focus = m.rows[m.selected].Fingerprint
 	}
 	m.rows = m.filtered().Findings
@@ -180,6 +195,7 @@ func (m *screen) rebuild() {
 		})
 	}
 	if focus != "" {
+		m.selected = 0
 		if i := slices.IndexFunc(m.rows, func(f model.Finding) bool { return f.Fingerprint == focus }); i >= 0 {
 			m.selected = i
 		}
@@ -210,6 +226,52 @@ func (m *screen) position() (int, int) {
 	return m.selected, len(m.rows)
 }
 
+// Only a settled selection has a stable repository and revision.
+func (m *screen) destinations() (file, repo string) {
+	i, n := m.position()
+	switch {
+	case !m.ready || n == 0:
+		return "", ""
+	case !m.ledger:
+		f := m.rows[i]
+		return m.links.File(f), m.links.Repository(f.Repo)
+	case i < len(m.result.Targets):
+		return "", ""
+	default:
+		return "", m.links.Repository(m.coverage[i-len(m.result.Targets)].Repo)
+	}
+}
+
+type browserResult struct{ failed bool }
+
+func (m *screen) openWeb(file bool) tea.Cmd {
+	source, address := m.destinations()
+	switch {
+	case !m.ready:
+		m.notice = "Web links are available after the scan."
+	case m.opening:
+		m.notice = "Waiting for the browser…"
+	case m.ledger && m.covered < len(m.result.Targets):
+		m.notice = "Select a repository below the discovery rows."
+	case file && m.ledger:
+		m.notice = "Press c to choose a finding, then o to open its file."
+	case address == "":
+		m.notice = "No web link here. Select a GitHub or Azure DevOps repository."
+	case file && source == "":
+		m.notice = "No link to the scanned revision. Press O to open the repository."
+	default:
+		if file {
+			address = source
+		}
+		// Capture the destination now. Navigation can continue during launch.
+		open := m.open
+		m.opening = true
+		m.notice = "Opening browser…"
+		return func() tea.Msg { return browserResult{failed: open(address) != nil} }
+	}
+	return nil
+}
+
 func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -223,7 +285,18 @@ func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.ready {
 			return m, m.poll()
 		}
+	case browserResult:
+		m.opening = false
+		if m.prompt == "" && !m.help {
+			m.notice = "Sent link to browser."
+			if msg.failed {
+				m.notice = "Browser failed. Find the web link at the end of details."
+			}
+		}
 	case tea.KeyPressMsg:
+		if msg.IsRepeat && m.prompt == "" && (msg.String() == "o" || msg.String() == "O") {
+			return m, nil
+		}
 		return m, m.key(msg.String(), msg.Text)
 	case tea.PasteMsg:
 		if m.prompt != "" {
@@ -264,6 +337,18 @@ func (m *screen) key(k, text string) tea.Cmd {
 	switch k {
 	case "?":
 		m.help = true
+	case "o", "O":
+		return m.openWeb(k == "o")
+	case "tab":
+		m.listOnly = !m.detail && !m.listOnly
+		m.detail, m.scroll = false, 0
+	case "[", "]":
+		m.listOnly, m.detail, m.scroll = false, false, 0
+		if k == "[" {
+			m.splitOffset = max(-20, m.splitOffset-10)
+		} else {
+			m.splitOffset = min(30, m.splitOffset+10)
+		}
 	case "c":
 		m.ledger = !m.ledger
 		m.detail, m.scroll = false, 0
@@ -280,11 +365,15 @@ func (m *screen) key(k, text string) tea.Cmd {
 		case m.ledger:
 			m.ledger = false
 		default:
-			m.query, m.severity, m.group, m.selected = "", 0, "", 0
+			m.query, m.severity, m.group, m.gating = "", 0, "", false
 			m.rebuild()
 		}
 	case "/":
 		m.prompt, m.input = "Filter", m.query
+		m.filterFocus = ""
+		if m.selected < len(m.rows) {
+			m.filterFocus = m.rows[m.selected].Fingerprint
+		}
 		m.detail, m.ledger, m.scroll = false, false, 0
 	case "e":
 		if !m.ready {
@@ -292,11 +381,18 @@ func (m *screen) key(k, text string) tea.Cmd {
 		} else {
 			m.prompt, m.input = "Export", ""
 		}
-	case "s", "g", "r":
-		m.detail, m.ledger, m.scroll, m.selected = false, false, 0, 0
-		if k == "s" {
+	case "s", "g", "r", "f":
+		if k == "f" && !m.ready {
+			m.notice = "Gating findings are available after the scan."
+			return nil
+		}
+		m.detail, m.ledger, m.scroll = false, false, 0
+		switch k {
+		case "s":
 			m.severity = (m.severity + 1) % len(severities)
-		} else {
+		case "f":
+			m.gating = !m.gating
+		default:
 			group := "repo"
 			if k == "g" {
 				group = "rule"
@@ -315,9 +411,9 @@ func (m *screen) key(k, text string) tea.Cmd {
 
 func (m *screen) move(key string) {
 	index, n := m.position()
-	step := max(1, (m.height-10)/2)
+	step := max(1, m.bodyHeight()/2)
 	if m.detail {
-		step = max(1, m.height-10)
+		step = max(1, m.bodyHeight())
 		index = m.scroll
 		n = max(1, len(m.details(m.width-4))-m.bodyHeight()+1)
 	}
@@ -349,8 +445,11 @@ func (m *screen) move(key string) {
 func (m *screen) edit(key, text string) {
 	switch key {
 	case "esc":
+		if m.prompt == "Filter" {
+			m.input = m.query
+			m.rebuild()
+		}
 		m.prompt, m.input = "", ""
-		m.rebuild()
 		return
 	case "enter":
 		if m.prompt == "Export" {
@@ -381,7 +480,6 @@ func (m *screen) edit(key, text string) {
 		m.input += text
 	}
 	if m.prompt == "Filter" {
-		m.selected = 0
 		m.rebuild()
 	}
 }

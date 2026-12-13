@@ -19,8 +19,13 @@ remote scan, use only targets the user authorized. A remote default branch
 may differ from their checkout. Use `--ref` only with a single named repository.
 Do not expand a named repository into an organization scan.
 
-- GitHub targets use `gh:owner/repository` and `GITHUB_TOKEN`.
-- Azure DevOps targets use `ado:organization/project/repository` and `ADO_TOKEN`.
+- GitHub targets use `gh:owner/repository` and `GH_TOKEN` or `GITHUB_TOKEN`.
+- Azure DevOps targets use `ado:organization/project/repository` and an existing
+  Azure DevOps token such as `AZURE_DEVOPS_EXT_PAT`, `SYSTEM_ACCESSTOKEN`,
+  `AZDO_PERSONAL_ACCESS_TOKEN`, `AZURE_DEVOPS_TOKEN` or `ADO_TOKEN`.
+
+Run `lockjaw auth --help` for the full selection order. The first nonempty value
+wins. Never switch identities to work around a denial.
 
 Rely on inherited credentials. Never print tokens, read credential files,
 send a token to a custom host or ask the user to paste a secret into chat.

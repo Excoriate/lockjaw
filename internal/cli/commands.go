@@ -19,25 +19,41 @@ import (
 	"github.com/Excoriate/lockjaw/internal/rules"
 )
 
-const help = `lockjaw   ·   Terraform pinning audit
+const help = `lockjaw   ·   Terraform pinning audit                   lockjaw scan --help
 
-  lockjaw scan .                         Check the working tree offline
-  lockjaw scan ado:org/Project gh:owner  Read the visible default branches
-  lockjaw scan gh:owner/repo -f json -o audit.json
-  lockjaw view audit.json -f html -o audit.html
+  Scan a directory, Azure DevOps project or GitHub repository
+    lockjaw scan .
+    lockjaw scan 'ado:org/My Project'
+    lockjaw scan gh:owner/repo
 
-  scan TARGET...                    Directory, gh:org[/repo], ado:org[/project[/repo]]
-  auth check TARGET...              Check credentials and visible repositories
-  rules [--format json]             List rules, --schema or --gaps
-  explain RULE                      Show the reason and fix
-  baseline create FILE TARGET...    Record accepted findings explicitly
-  baseline show FILE                Inspect the recorded severity ceilings
-  cache path | prune                Locate or remove cached inputs
-  skills list | show | install      Inspect or install the bundled agent skills
-  version [--format json]           Show build and detector versions
+  Open a searchable HTML report
+    lockjaw scan 'ado:org/My Project' --html audit.html --open
+    lockjaw scan gh:owner/repo --open
+    lockjaw scan ado:org gh:owner --html fleet.html
 
-For remote scans set ADO_TOKEN or GITHUB_TOKEN for the selected provider.
-Run lockjaw scan --help for filters, CI and export options.
+  Copy, export or reopen
+    lockjaw scan . --plain --gating                  One row per gate failure
+    lockjaw scan . -f tsv -o audit.tsv               Spreadsheet
+    lockjaw scan . -f json -o audit.json             Keep the whole scan
+    lockjaw view audit.json --open                   Browse offline
+
+  Tokens   AZURE_DEVOPS_EXT_PAT, AZURE_DEVOPS_TOKEN · GH_TOKEN, GITHUB_TOKEN
+  Views    Tab list / split   [ ] resize   Enter details   ? shortcuts
+  Exits    0 passed   1 gate failed   4 incomplete coverage
+  More     auth check   rules   explain   baseline   cache   skills   version
+`
+
+const credentials = `Targets   A directory, gh:owner[/repo] or ado:org[/project[/repo]]
+
+Remote credentials   ·   First nonempty variable wins
+  Azure DevOps   AZURE_DEVOPS_EXT_PAT, SYSTEM_ACCESSTOKEN,
+                 AZDO_PERSONAL_ACCESS_TOKEN, AZURE_DEVOPS_TOKEN,
+                 AZURE_DEVOPS_PAT, AZDO_PAT, ADO_PAT, ADO_TOKEN
+  GitHub         GH_TOKEN, GITHUB_TOKEN
+  Enterprise     GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN, GITHUB_TOKEN
+
+  lockjaw auth check 'ado:org/My Project'
+  lockjaw auth check gh:owner/repo
 `
 
 //go:embed report.schema.json
@@ -86,10 +102,13 @@ func Main(args []string) int {
 		if cmd == "skills" {
 			return text(skillUsage)
 		}
+		if cmd == "auth" {
+			return text(credentials)
+		}
 		if cmd != "scan" && cmd != "view" {
 			return text(help)
 		}
-		return text(help + "\nOptions\n" + flags(&options{}, cmd).FlagUsagesWrapped(88) + "\nData goes to stdout. Exit 0 passed, 1 gate failed, 2 usage, 3 authentication,\n4 incomplete, 5 delivery failed, 130 interrupted. ADO reads ADO_TOKEN. GitHub reads GITHUB_TOKEN.\n")
+		return text(help + "\n" + credentials + "\nOptions\n" + flags(&options{}, cmd).FlagUsagesWrapped(79) + "\nData goes to stdout. Exit 0 passed, 1 gate failed, 2 usage, 3 authentication,\n4 incomplete, 5 delivery failed, 130 interrupted.\n")
 	}
 	jsonFlag := slices.Equal(rest, []string{"--format", "json"}) || slices.Equal(rest, []string{"--format=json"})
 	switch cmd {

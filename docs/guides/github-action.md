@@ -53,13 +53,14 @@ Replace the target names with your own and keep only the credentials you need.
     format: json
     fail-on: medium
   env:
-    ADO_TOKEN: ${{ secrets.ADO_TOKEN }}
+    AZURE_DEVOPS_EXT_PAT: ${{ secrets.AZURE_DEVOPS_EXT_PAT }}
 ```
 
-The `token` input defaults to the workflow token. For other private GitHub
-repositories, provide a token with contents and metadata read access to
-the selected repositories. Azure DevOps reads `ADO_TOKEN` from the step
-environment. See [credential scopes](getting-started.md#read-remote-repositories).
+An explicit `token` input wins. Otherwise the Action uses `GH_TOKEN`,
+`GITHUB_TOKEN` or the workflow token, in that order. For other private
+GitHub repositories, grant contents and metadata read access to the selected
+repositories. Azure DevOps reads the same environment variables as the CLI,
+including `AZURE_DEVOPS_TOKEN` and `ADO_TOKEN`. See [credential scopes](getting-started.md#read-remote-repositories).
 Keep secrets, target selection and [baselines](policy.md) under the control
 of a trusted workflow. A local scan can’t resolve remote templates.
 
@@ -69,10 +70,10 @@ of a trusted workflow. A local scan can’t resolve remote templates.
 | --- | --- | --- |
 | `targets` | `.` | One directory or remote target per line. Spaces inside names are preserved. |
 | `fail-on` | `high` | `high`, `medium`, `low` or `none`. Choosing `none` leaves coverage checks active. |
-| `format` | `sarif` | `sarif`, `json`, `yaml`, `csv`, `md`, `html` or `table`. |
+| `format` | `sarif` | `sarif`, `json`, `yaml`, `csv`, `tsv`, `md`, `html`, `compact` or `table`. |
 | `baseline` | Unset | Path to a trusted baseline. Local identities include the absolute checkout path. |
 | `output` | Private file under `runner.temp` | A new file directly under `runner.temp`, such as `${{ runner.temp }}/lockjaw.sarif`. Custom paths require Python 3 and hard links. |
-| `token` | `github.token` | Read token for GitHub targets. |
+| `token` | Environment, then `github.token` | Read token for GitHub targets. |
 
 ## Keep the result and the gate
 

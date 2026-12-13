@@ -22,7 +22,9 @@ target=$dest/lockjaw
 work=$(mktemp -d "$dest/.lockjaw.XXXXXXXX")
 trap 'rm -f "$work/lockjaw"; rmdir "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-unset GITHUB_TOKEN ADO_TOKEN
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+unset AZURE_DEVOPS_EXT_PAT SYSTEM_ACCESSTOKEN AZDO_PERSONAL_ACCESS_TOKEN
+unset AZURE_DEVOPS_TOKEN AZURE_DEVOPS_PAT AZDO_PAT ADO_PAT ADO_TOKEN
 GOWORK=off GOBIN="$work" CGO_ENABLED=0 go install -trimpath "github.com/Excoriate/lockjaw/cmd/lockjaw@$ref"
 "$work/lockjaw" version
 mv -f "$work/lockjaw" "$target"
