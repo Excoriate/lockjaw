@@ -106,7 +106,7 @@ read its outputs when the gate fails. Add this step after checkout on an
 Ubuntu runner with `contents: read` permission.
 
 ```yaml
-- uses: Excoriate/lockjaw@853885b2f41060d8e174aefb943beca6871b279c
+- uses: Excoriate/lockjaw@60994fab539551659ec919f3a3777c391aac2250
   with:
     targets: .
     fail-on: high

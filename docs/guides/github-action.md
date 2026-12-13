@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Excoriate/lockjaw@853885b2f41060d8e174aefb943beca6871b279c
+      - uses: Excoriate/lockjaw@60994fab539551659ec919f3a3777c391aac2250
         id: scan
         with:
           format: json
@@ -43,7 +43,7 @@ on a trusted branch, replace the scan step with the following example.
 Replace the target names with your own and keep only the credentials you need.
 
 ```yaml
-- uses: Excoriate/lockjaw@853885b2f41060d8e174aefb943beca6871b279c
+- uses: Excoriate/lockjaw@60994fab539551659ec919f3a3777c391aac2250
   id: scan
   with:
     targets: |
