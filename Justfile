@@ -21,7 +21,7 @@ demo: build
 # Write a shareable HTML example to bin/harbor.html
 [group("develop")]
 html: build
-    bin/lockjaw scan examples/harbor --fail-on none -f html -o bin/harbor.html
+    bin/lockjaw scan examples/harbor --fail-on none -f html -o bin/harbor.html --force
 
 # Rewrite Go imports, Go formatting and this menu
 [group("develop")]

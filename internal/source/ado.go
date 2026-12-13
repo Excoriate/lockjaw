@@ -169,6 +169,9 @@ func (c *Client) adoTree(ctx context.Context, v model.Candidate, ref string) (tr
 			return tree{}, errMalformed
 		}
 		path := strings.TrimPrefix(item.Path, "/")
+		if !item.IsSymLink && validPath(path) && t.rootHints.Note(path) {
+			continue
+		}
 		if !c.opt.Select(path) {
 			continue
 		}

@@ -63,9 +63,15 @@ the build workflow. It does not provide Apple notarization. See the
 
 `--open` without a destination creates a private temporary report and prints
 its path. It stays there until you or the operating system remove it.
-`--html project.html` is shorthand for `-f html -o project.html`. Use a new
-filename to preserve earlier results. Named CLI outputs replace existing
-regular files. TUI exports require unused names.
+`--html project.html` is shorthand for `-f html -o project.html`.
+For `scan` and `view`, the filename can select the format. Try `-o review.json`,
+`-o team.md` or `-o findings.tsv`. An explicit `-f` wins. `diff` and `consumers`
+also recognize `.json`.
+
+Report commands refuse to overwrite a file and return 5. Choose a new name
+or pass `--force` to replace a regular file. Input files remain protected.
+Interactive exports always need a new name. The separate `baseline create`
+command can replace an existing baseline.
 
 The HTML page needs no server. Start with **Gating** or choose a repository
 or rule by count. Search for a file or subject, then expand a row for
@@ -76,21 +82,34 @@ evidence and a suggested fix. Links contact the provider only when followed.
 Use a terminal at least 80 columns wide and 24 lines tall. A wider window
 shows the list and evidence side by side. Use `--no-tui` for detailed text,
 `--show all` for all rows, or set `NO_COLOR` to disable color.
+`--color always` styles a supported terminal. `NO_COLOR` and `TERM=dumb` take
+precedence. Pipes and files stay plain.
+
+Starting in a smaller window shows a short preview. Shrinking a running
+session pauses interaction. Enlarge it to resume at the same row with your
+filters intact, or press `q` to quit.
+
+For completion in an interactive shell, run `source <(lockjaw completion bash)`
+in Bash or `source <(lockjaw completion zsh)` after `compinit` in Zsh.
+Fish users can run `lockjaw completion fish | source`. In PowerShell, save
+`lockjaw completion powershell` to a new script, review it and dot-source it.
+The scripts offer commands and flags without contacting a provider.
 
 | Key | Action |
 | --- | --- |
 | ↑ ↓ or j k | Select a finding or scroll its details |
-| `[` and `]` | Narrow or widen the findings pane |
+| ← and → or `[` and `]` | Narrow or widen the findings pane |
+| Home and End | Jump to the first or last row |
 | Tab | Toggle the full list and split view |
 | Enter | Open full details or return |
 | o | Open the selected file at the scanned commit and line |
 | Shift+O | Open the selected repository |
 | ? | Show the keyboard guide |
 | f | Toggle findings that count toward the gate |
-| / | Search paths, subjects, repositories and rules |
+| / | Search paths, subjects, repositories, rules or the first 8+ characters of a fingerprint |
 | s | Cycle the severity filter |
 | r or g | Group by repository or rule |
-| c | Switch to coverage |
+| c | Switch to coverage, with failed reads and gaps first |
 | e | Export the current selection to a new file, such as `team.html` |
 | Esc | Back out or clear filters |
 | q | Exit with the scan status |
@@ -141,6 +160,9 @@ lockjaw auth check gh:acme
 lockjaw scan gh:acme --include 'infra-*' --exclude '*-archive' -v
 ```
 
+`--include` and `--exclude` filter remote repository listings. For a local
+directory or an explicit repository, use `--filter` to narrow visible rows.
+
 Choose a single named repository to use `--ref`. Otherwise Lockjaw follows
 default branches. Save full target names one per line in `targets.txt` and run
 `lockjaw scan --repos-file targets.txt` for repeated audits. Only specify
@@ -161,6 +183,34 @@ A complete read can still have an unresolved template. Archived repositories
 and forks normally stay out of broad scans. Use `--include-archived` and
 `--include-forks` to expand the selection. A local scan cannot follow remote
 dependencies. Scan their host when you need that context.
+
+A complete read with `no_inputs: true` found no supported files. Check the
+checkout path before treating it as evidence. Run `lockjaw scan . --require-inputs`
+in CI to fail with exit 4 in that case. The GitHub Action enables this
+check by default. It applies to each read repository. Combining
+`--require-inputs` with `--allow-partial` returns usage error 2. Use `--inventory` to
+require specific repositories when a remote listing could be empty.
+The local working-tree hash tracks scan inputs and root hints. Changing a
+file outside that set leaves the hash unchanged. An empty directory and
+a directory containing only prose have the same input hash.
+
+If a pipeline runs `init` in
+a named directory without Terraform configuration, inspect the directory
+gap. Check whether a checkout, template or build step supplies that path.
+
+A provider block or a file ending in `.tfvars`, `.tfvars.json`, `.tfstate`
+or `.tfstate.backup` can indicate a root that uses local state. Lockjaw
+looks in the configuration directory and under its `config`, `configs`,
+`configuration`, `configurations`, `env`, `envs`, `environment`, `environments`,
+`vars`, `variables` and `tfvars` folders. For example, `config/envs/prod/prod.tfvars`
+can mark a root. The closest nested configuration owns its inputs. Files
+in documentation, example, test, vendor and module folders cannot mark
+a parent root. Lockjaw uses filenames only and labels inferred provider
+findings with `root_basis`. Check legacy child modules that configure their
+own providers. A module with its own `config/dev.tfvars` can be an
+inferred root even inside `modules/`. Confirm how the team runs it.
+With only `required_providers`, Lockjaw treats the directory
+as a module. Confirm the deployment directory separately in that case.
 
 ## Triage a large scan
 
@@ -242,6 +292,9 @@ a trusted source. A token can hide repositories from discovery.
 Refs are case-sensitive. Use `refs/tags/v1.2.0` to require a declared tag.
 Keep the `refs/` prefix when specifying `heads/` or `tags/`.
 A short expectation such as `v1.2.0` accepts a tag or branch with that name.
+When grading an Azure template reference, Lockjaw treats an unqualified
+version as a branch. Use a full commit ID for exact commit comparisons.
+An abbreviated SHA does not match a longer SHA by prefix.
 `refs/heads/main` accepts an explicit branch or `main`. When an Azure pipeline
 omits the repository resource ref, Lockjaw retains the empty `ref` and shows
 [Azure’s default](https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/resources-repositories-repository?view=azure-pipelines)
@@ -257,7 +310,9 @@ keep omissions separate. A caller can use several refs.
 A missing name means the caller was absent from the observed set. Check
 permissions before concluding it was removed. Authentication failure and
 cancellation keep exits 3 and 130. Without expectations you get the original
-scan status. The command checks every page even when you request `--limit 1`.
+scan status. A source with no direct references has verdict `not_observed`.
+Check its spelling and the scope. With an expectation, inspect `reason` when
+the verdict is `unknown`. The command checks every page even with `--limit 1`.
 
 ## Prepare and verify a change
 
@@ -291,10 +346,18 @@ The command can download provider packages. Choose the platforms your jobs
 actually run on. Lockjaw does not run the commands, assign work or file PRs.
 
 Compare two unfiltered reports using the same detector versions and date
-window. A fixed finding is an identity absent from the newer comparable
-snapshot. A rename can appear as fixed plus new. Incomplete evidence or a
+window. Match `--fail-on`, `--gate-scope`, `--preview`, `--allow-partial`,
+`--require-inputs` and `--trust-repo-suppressions` across scans. A change to these settings returns
+2. The baseline ceilings and trusted suppressions must also match. Lockjaw
+compares their `options.acceptance_digest` without embedding the baseline.
+Review changes to exceptions separately. Reports are unsigned. The digest
+checks policy consistency and cannot authenticate an edited report.
+For rollout decisions, use original artifacts from a trusted CI run.
+
+A fixed finding is an identity absent from the newer comparable snapshot. A rename can appear as fixed plus new. Incomplete evidence or a
 different set of readable repositories returns 4. Check `unverified` before
-crediting any change. An unchanged scan can still fail the findings gate.
+crediting any change. A repository with no supported files cannot establish
+a fix. An unchanged scan can still fail the findings gate.
 
 ## Save a report
 
@@ -317,7 +380,8 @@ Use `-f table` for the detailed noninteractive report or `--plain` for
 gate. A fixed subset stays filtered when you reset the interactive filters.
 Filtered JSON and YAML add `selection` with filter history, selected counts
 by severity, gating count and the original total. Treat filter terms as
-private. Use `--filter` with a fingerprint to locate a particular finding.
+private. Use `--filter` with a full fingerprint or a prefix of at least
+eight characters to locate a finding. Short searches skip fingerprints.
 CSV and TSV include the inventory, coverage and findings in the `kind` column.
 Add `--rows-only` to omit the header, inventory and coverage rows, or
 `--plain --rows-only` for ticket rows without a header or summary. The
@@ -341,6 +405,8 @@ Invalid local paths fail before the scan with exit 2 even with that override.
 A readable empty directory is valid and may have zero findings. Confirm the
 checkout and target first. If a reader such as `head` closes early, delivery
 can fail with exit 5. Use `--brief --limit 3` for a bounded answer instead.
+On Unix, Go redirects a standard descriptor closed before startup (`>&-`)
+to `/dev/null`. This discards the output without a write error.
 See [policy](policy.md) for baselines and exceptions.
 
 ## Control request volume

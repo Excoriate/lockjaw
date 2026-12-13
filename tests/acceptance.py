@@ -68,6 +68,119 @@ class Lockjaw(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         return path
 
+    def test_diff_policy_and_report_preservation(self):
+        (self.work / ".terraform-version").write_text("latest")
+        before, after = self.home / "before.json", self.home / "after.json"
+        self.call(1, "scan", self.work, "-o", before)
+        original = before.read_bytes()
+        for flags, result in ((["--fail-on", "none"], 0), (["--gate-scope", "hygiene"], 0),
+                              (["--allow-partial"], 1), (["--preview"], 1),
+                              (["--trust-repo-suppressions"], 1)):
+            self.call(result, "scan", self.work, *flags, "-o", after, "--force")
+            for fmt in ("text", "json"):
+                self.assertIn(b"matching gates", self.call(2, "diff", before, after, "-f", fmt).stderr)
+        for args in (["scan", self.work], ["view", after], ["diff", after, after],
+                     ["tickets", after], ["fix", after, "--dry-run"]):
+            self.assertIn(b"--force", self.call(5, *args, "-o", before).stderr)
+            self.assertEqual(original, before.read_bytes())
+        self.call(2, "view", before, "-o", before, "--force")
+        self.call(2, "view", before, "--force")
+        self.call(2, "tickets", before, "--owner", "")
+        self.call(2, "consumers", before, "--of", "team/shared ")
+        summary = self.home / "readme.md"
+        self.call(1, "view", before, "-o", summary)
+        self.assertEqual(summary.read_bytes(), self.call(1, "view", before, "-f", "md").stdout)
+        error = self.call(5, "view", before, "-o", self.home / "missing/out.json").stderr
+        self.assertNotIn(b".lockjaw-", error)
+        self.assertIn(b"folder", error)
+        tampered = json.loads(original)
+        tampered["findings"] = []
+        after.write_text(json.dumps(tampered))
+        self.call(2, "view", after, "--brief")
+        (self.work / ".terraform-version").unlink()
+        self.call(0, "scan", self.work, "-o", after, "--force")
+        self.assertIn(b"0 fixed", self.call(4, "diff", before, after).stdout)
+
+    def test_inferred_root_and_missing_init_directory(self):
+        file = self.work / "main.tf"
+        body = 'terraform {\n required_providers {\n  azurerm = { source = "hashicorp/azurerm", version = ">= 3.0" }\n }\n}\n'
+        file.write_text(body)
+        self.assertEqual(self.scan(0, self.work)["findings"][0]["rule"], "LJ-PROV-010")
+        (self.work / "envs/prod").mkdir(parents=True)
+        (self.work / "config/envs/prod").mkdir(parents=True)
+        for name in ("terraform.tfvars", "dev.auto.tfvars.json", "terraform.tfstate",
+                     "terraform.tfstate.backup", "envs/prod.tfvars", "envs/prod/prod.tfvars",
+                     "config/envs/prod/prod.tfvars"):
+            sibling = self.work / name
+            sibling.write_bytes(b"never-read-this-value\x00\xff")
+            result = self.scan(1, self.work)
+            self.assertTrue(result["summary"]["coverage_complete"])
+            self.assertNotIn("never-read-this-value", json.dumps(result))
+            row = next(f for f in result["findings"] if f["rule"] == "LJ-PROV-001")
+            self.assertEqual(row["severity"], "HIGH")
+            self.assertIn("filename", row["exposure"]["root_basis"])
+            first = result["coverage"][0]["commit"]
+            sibling.write_bytes(b"entirely different")
+            self.assertEqual(self.scan(1, self.work)["coverage"][0]["commit"], first)
+            sibling.unlink()
+        file.write_text(body + 'provider "azurerm" {}\nresource "azurerm_resource_group" "rg" {}\n')
+        rows = {f["rule"]: f for f in self.scan(1, self.work)["findings"]}
+        for rule in ("LJ-PROV-001", "LJ-PROV-002"):
+            self.assertEqual(rows[rule]["severity"], "HIGH")
+            self.assertIn("inferred", rows[rule]["exposure"]["root_basis"])
+        baseline = self.home / "baseline.json"
+        self.call(0, "baseline", "create", baseline, self.work)
+        entry = json.loads(self.call(0, "baseline", "show", baseline).stdout)["entries"][0]
+        self.assertTrue(self.work.samefile(entry["repository"]))
+        self.assertIn(entry["rule"], rows)
+        self.assertEqual(entry["path"], "main.tf")
+        file.unlink()
+        (self.work / "azure-pipelines.yml").write_text(
+            "steps:\n- script: terraform init\n  workingDirectory: deploy/terraform\n"
+            "- script: terraform apply -auto-approve\n  workingDirectory: deploy/terraform\n")
+        report = self.scan(4, self.work)
+        self.assertFalse(report["summary"]["coverage_complete"])
+        self.assertIn("deploy/terraform", report["coverage"][0]["gaps"][0]["reason"])
+        self.assertIn(b"--allow-partial", self.call(1, "scan", self.work, "--allow-partial").stdout)
+        (self.work / "deploy/terraform").mkdir(parents=True)
+        (self.work / "deploy/terraform/main.tf").write_text(body)
+        self.assertTrue(self.scan(1, self.work)["summary"]["coverage_complete"])
+
+    def test_diff_policy_inputs(self):
+        (self.work / ".terraform-version").write_text("latest")
+        before = self.home / "before.json"
+        after = self.home / "after.json"
+        baseline = self.home / "ceiling.json"
+        config = self.home / "policy.yaml"
+        config.write_text('suppressions:\n- rule: LJ-CORE-003\n  reason: allow example\n'
+                          '  owner: Example\n  expires: "2099-12-31"\n')
+        self.call(1, "scan", self.work, "-o", before)
+        self.call(0, "baseline", "create", baseline, self.work)
+        for option in ("--gating", "--brief", "--plain", "--open"):
+            self.call(2, "baseline", "create", baseline, self.work, option)
+        for option, name in (("--baseline", baseline), ("--config", config)):
+            self.call(0, "scan", self.work, option, name, "-o", after, "--force")
+            accepted = json.loads(after.read_bytes())
+            self.assertRegex(accepted["options"]["acceptance_digest"], "^[a-f0-9]{64}$")
+            for paths in ((before, after), (after, before)):
+                self.assertIn(b"baseline", self.call(2, "diff", *paths).stderr)
+            self.call(0, "diff", after, after)
+        self.call(1, "scan", self.work, "--trust-repo-suppressions", "-o", before, "--force")
+        (self.work / ".lockjaw.yaml").write_bytes(config.read_bytes())
+        self.call(0, "scan", self.work, "--trust-repo-suppressions", "-o", after, "--force")
+        self.call(2, "diff", before, after)
+
+    def test_command_discovery(self):
+        self.assertIn(b"lockjaw scan", self.call(2, "scna").stderr)
+        self.assertIn(b"--format", self.call(2, "scan", "--formta", "json").stderr)
+        self.call(2, "completion", "invalid")
+        for shell in ("bash", "zsh", "fish", "powershell"):
+            script = self.call(0, "completion", shell).stdout
+            prefix = b"-l " if shell == "fish" else b"--"
+            self.assertIn(prefix + b"gate-scope", script)
+            self.assertIn(prefix + b"expect-repo", script)
+        self.assertIn(b"assumed", self.call(2, "explain", "missing").stderr)
+
     def test_explicit_filters_reveal_titles_and_folded_severities(self):
         path = self.save_harbor()
         for option, value, expected in [
@@ -168,6 +281,35 @@ class Lockjaw(unittest.TestCase):
         for line in lines:
             self.assertLess(len(line), 80, line)
 
+    def test_discovery_and_empty_inputs(self):
+        for command, flag in [(["auth", "check"], "--timeout"), (["consumers"], "--expect-repo"),
+                              (["tickets"], "--owner-for"), (["fix"], "--platform"), (["diff"], "--format")]:
+            screen = self.call(0, *command, "--help").stdout
+            self.assertIn(b"Options", screen)
+            self.assertIn(flag.encode(), screen)
+            self.assertEqual(self.call(0, "help", *command).stdout, screen)
+        self.assertIn(b"130 interrupted", self.call(0).stdout)
+        r = self.scan(0, self.work, "--fail-on", "HIGH")
+        self.assertEqual(r["summary"]["gate"], "high")
+        self.assertTrue(r["coverage"][0]["no_inputs"])
+        conflict = self.call(2, "scan", self.work, "--require-inputs", "--allow-partial")
+        for flag in (b"--allow-partial", b"--require-inputs"):
+            self.assertIn(flag, conflict.stderr)
+        policy = self.home / "policy.yaml"
+        policy.write_text("# no settings yet\n")
+        self.assertIn(b"empty policy", self.call(2, "scan", self.work, "--config", policy).stderr)
+        strict = self.scan(4, self.work, "--require-inputs", "--allow-partial=false")
+        self.assertEqual(strict["coverage"][0]["gaps"][0]["kind"], "no-inputs")
+        self.assertFalse(strict["summary"]["coverage_complete"])
+        (self.work / "readme.txt").write_text("only prose")
+        self.scan(4, self.work, "--require-inputs", "--fail-on", "none")
+        for fmt in ("table", "html", "compact"):
+            self.assertIn(b"No supported files", self.call(0, "scan", self.work, "-f", fmt).stdout)
+        for flag in ("--include", "--exclude"):
+            self.assertIn(b"remote listings", self.call(2, "scan", self.work, flag, "*").stderr)
+        (self.work / ".terraform-version").write_text("latest")
+        self.assertNotIn("no_inputs", self.scan(1, self.work, "--fail-on", "HIGH")["coverage"][0])
+
     def test_plain_html_and_spreadsheet_routes(self):
         before = self.save_harbor()
         short = self.call(1, "view", before, "--plain", "--gating").stdout
@@ -184,7 +326,11 @@ class Lockjaw(unittest.TestCase):
         self.call(1, "view", before, "--html", dest)
         self.assertEqual(dest.read_bytes(), self.call(1, "view", before, "-f", "html").stdout)
         self.assertEqual(dest.stat().st_mode & 0o077, 0)
-        self.call(4, "scan", HARBOR.parent / "incomplete", "--html", dest)
+        original = dest.read_bytes()
+        denied = self.call(5, "scan", HARBOR.parent / "incomplete", "--html", dest)
+        self.assertIn(b"--force", denied.stderr)
+        self.assertEqual(original, dest.read_bytes())
+        self.call(4, "scan", HARBOR.parent / "incomplete", "--html", dest, "--force")
         self.assertIn(b"unfinished.tf", dest.read_bytes())
         for conflict in (["--plain", "--open"], ["--plain", "-f", "json"],
                          ["--open", "-o", "unsafe.command"], ["--html", "bad.txt"],
@@ -288,6 +434,15 @@ class Lockjaw(unittest.TestCase):
         self.call(4, "scan", self.work, "-f", "json", "-o", path)
         args = ["consumers", path, "--of", "tools/build", "-f", "json"]
         self.call(2, *args, "--expect-repo", "not-a-label")
+        for bad in ("main ", "refs/tags/", "refs/heads/", "heads/main", "tags/v1",
+                    "refs/heads/.hidden", "refs/heads/-main", "nested/.hidden", "a.lock",
+                    "refs/tags/v.lock/tag", "-main"):
+            self.call(2, *args, "--expect-ref", bad)
+        self.assertIn(b"name after", self.call(2, *args, "--expect-ref", "refs/heads/").stderr)
+        self.assertIn(b"two consecutive dots", self.call(2, *args, "--expect-ref", "refs/heads/ma..in").stderr)
+        query = ["consumers", path, "--of", "Unknown/Source", "--color", "never"]
+        self.assertIn(b"No direct reference observed", self.call(4, *query).stdout)
+        self.assertEqual(json.loads(self.call(4, *query, "-f", "json").stdout)["verdict"], "not_observed")
         for ref, exit_code, count in (("main", 4, 0), ("refs/heads/main", 4, 0), ("refs/tags/main", 1, 1)):
             data = json.loads(self.call(exit_code, *args, "--expect-ref", ref, "--expect-repo", self.work).stdout)
             self.assertEqual(data["summary"]["exit_code"], 4)
@@ -432,6 +587,7 @@ class Lockjaw(unittest.TestCase):
         os.close(reader)
         self.addCleanup(os.close, writer)
         self.call(5, "scan", HARBOR, "-f", "json", stdout=writer)
+        self.call(5, "scan", self.work, "--brief", stdout=writer)
 
     def start(
         self, *args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
@@ -504,6 +660,10 @@ class Lockjaw(unittest.TestCase):
                     self.assertFalse(select.select([master], [], [], 0)[0])
                 else:
                     read_until(master, b"minimum 80")
+                    self.assertIn(b"Preview", plain)
+                    self.assertIn(b"--open", plain)
+                    for line in plain.decode().splitlines():
+                        self.assertLessEqual(len(line), width)
 
     def test_simultaneous_exports_have_one_winner(self):
         # Submit the same fresh name from two active export prompts.

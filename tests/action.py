@@ -56,12 +56,12 @@ class ScanAction(unittest.TestCase):
             )
             return result, dict(line.split("=", 1) for line in output.read().decode().splitlines())
 
-    def scan(self, code, *, targets=".", gate="high", scope="all", output="", fmt="sarif"):
+    def scan(self, code, *, targets=".", gate="high", scope="all", output="", fmt="sarif", require="true"):
         with tempfile.TemporaryDirectory(dir=self.runner) as work:
             (Path(work) / "lockjaw").symlink_to(self.binary)
             result, outputs = self.step(
                 SCAN, WORK=work, TARGETS=targets, FAIL_ON=gate, GATE_SCOPE=scope,
-                FORMAT=fmt, BASELINE="", OUTPUT=str(output),
+                FORMAT=fmt, REQUIRE_INPUTS=require, BASELINE="", OUTPUT=str(output),
             )
             self.assertEqual(result.returncode, code, result.stderr)
             self.assertEqual(result.stdout, "")
@@ -90,6 +90,15 @@ class ScanAction(unittest.TestCase):
             hygiene = self.scan(1, targets=source, scope="hygiene", fmt="json")
             self.assertEqual(hygiene["summary"]["gate_scope"], "hygiene")
             self.scan(2, targets=source, scope="unknown")
+
+    def test_missing_checkout_cannot_pass_by_default(self):
+        with tempfile.TemporaryDirectory(dir=self.checkout) as source:
+            report = self.scan(4, targets=source, fmt="json", gate="none")
+            self.assertTrue(report["coverage"][0]["no_inputs"])
+            self.assertEqual(report["coverage"][0]["gaps"][0]["kind"], "no-inputs")
+            self.assertFalse(report["summary"]["coverage_complete"])
+            self.scan(2, targets=source, require="sometimes")
+            self.scan(0, targets=source, require="false", fmt="json")
 
     def test_scans_caller_and_writes_sarif(self):
         report = self.scan(0, gate="none")

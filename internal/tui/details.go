@@ -29,11 +29,11 @@ func (m *screen) heading() string {
 	case !m.ledger:
 		f := m.rows[i]
 		return m.label(report.Text(f.Rule), shade(f.Severity)) + m.text("   "+report.Text(f.Disposition))
-	case i < len(m.result.Targets):
-		t := m.result.Targets[i]
+	case m.coverage[i].target != nil:
+		t := m.coverage[i].target
 		return m.label("Discovery", white) + m.label("  "+report.Text(t.Discovery), shade(t.Discovery))
 	default:
-		c := m.coverage[i-len(m.result.Targets)]
+		c := m.coverage[i].repo
 		return m.label("Read", white) + m.label("  "+report.Text(c.Read), shade(c.Read))
 	}
 }
@@ -124,8 +124,8 @@ func (m *screen) details(w int) []string {
 			section("IDENTITY")
 			field("Fingerprint", f.Fingerprint)
 		}
-	case i < len(m.result.Targets):
-		t := m.result.Targets[i]
+	case m.coverage[i].target != nil:
+		t := m.coverage[i].target
 		line(t.Target, white, true)
 		if t.Reason != "" {
 			line(t.Reason, coral, false)
@@ -137,7 +137,7 @@ func (m *screen) details(w int) []string {
 		field("Skipped", fmt.Sprint(t.Repos.Skipped))
 		field("Judged", fmt.Sprint(t.Repos.Judged))
 	default:
-		c := m.coverage[i-len(m.result.Targets)]
+		c := m.coverage[i].repo
 		line(c.Repo.Label(), white, true)
 		if c.Reason != "" {
 			line(c.Reason, shade(c.Read), false)
@@ -210,9 +210,9 @@ func (m *screen) guide(w int) []string {
 		{"", "pgup/down", "Move a page · home / end jump to first / last"},
 		{"", "enter", "Expand details or return to the list"},
 		{"", "c", "Switch between findings and coverage"},
-		{"Layout", "[   ]", "Narrow or widen the list in split view"},
+		{"Layout", "[ ]   ← →", "Narrow or widen the list in split view"},
 		{"", "tab", "Switch between full list and split view"},
-		{"Filter", "/", "Search repo, path, rule, subject or fingerprint"},
+		{"Filter", "/", "Search repo, path, rule, subject or fingerprint prefix (8+)"},
 		{"", "s", "Cycle severity · all, high, medium, low, info"},
 		{"", "r   g", "Group by repository or rule · repeat to reset"},
 		{"", "esc", "Go back or clear filters and grouping"},

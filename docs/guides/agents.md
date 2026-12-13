@@ -78,6 +78,10 @@ A matched assertion can still carry an unrelated scan failure.
 `--consumer-of` searches findings only. It cannot certify adoption of a pin.
 
 Compare two full scans with `lockjaw diff -f json -- before.json after.json`.
+Use the original unsigned JSON from a trusted run. Match detector versions,
+policy flags, baselines, trusted exceptions and date windows. Exit 2 means the
+inputs cannot be compared. Keep `before.json` and `after.json` separate.
+Check `coverage[].no_inputs` for empty checkouts.
 Keep the `lockjaw/diff/v1` counts for `unverified` separate from `fixed`.
 Use `--limit 3` on `tickets` or `fix --dry-run` to review a small sample.
 Treat each line as a draft for review.

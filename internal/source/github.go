@@ -281,6 +281,9 @@ func (c *Client) githubTree(ctx context.Context, v model.Candidate, ref string) 
 		if entry.Type != "blob" || !validPath(entry.Path) {
 			return t, errMalformed
 		}
+		if entry.Mode != "120000" && t.rootHints.Note(entry.Path) {
+			continue
+		}
 		if !c.opt.Select(entry.Path) {
 			continue
 		}

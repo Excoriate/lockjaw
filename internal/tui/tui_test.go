@@ -36,6 +36,22 @@ func sample() model.Report {
 	}
 }
 
+func TestShortSearchDoesNotMatchFingerprintFragments(t *testing.T) {
+	r := sample()
+	r.Findings[0].Path = "a3/main.tf"
+	r.Findings[1].Fingerprint = "a3b4c5d6" + strings.Repeat("f", 56)
+	for query, want := range map[string]int{"a3": 0, "A3B4C5D6": 1, r.Findings[1].Fingerprint: 1} {
+		m := replay(r)
+		key(m, '/')
+		for _, c := range query {
+			key(m, c)
+		}
+		if len(m.rows) != 1 || m.rows[0].Rule != r.Findings[want].Rule {
+			t.Errorf("wrong match for %q: %v", query, m.rows)
+		}
+	}
+}
+
 func replay(r model.Report) *screen {
 	final := make(chan model.Report, 1)
 	final <- r
@@ -201,10 +217,19 @@ func TestLayoutAndTerminalControls(t *testing.T) {
 				}
 			}
 		}
+		key(m, 'f')
+		key(m, ']')
+		selected, offset := m.selected, m.splitOffset
 		_, cmd := m.Update(tea.WindowSizeMsg{Width: 79, Height: 24})
-		if cmd == nil || !m.fallback || m.View().Content != "" || !m.ready {
+		if cmd != nil || m.fallback || !strings.Contains(m.View().Content, "80×24") || !m.ready {
 			t.Fatal("resize lost the final report")
 		}
+		key(m, 'f')
+		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		if !m.gating || m.selected != selected || offset != m.splitOffset {
+			t.Fatal("resize changed the selection, filter or split")
+		}
+		checkView(t, m, "EXIT 4", "Gating")
 	}
 }
 

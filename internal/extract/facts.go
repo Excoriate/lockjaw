@@ -45,11 +45,11 @@ type Module struct {
 
 type Directory struct {
 	At
-	Backend, Unit, Lock bool
-	Providers           []Provider
-	Locks, Uses         []Value
-	Modules             []Module
-	Required            []Value
+	Backend, Unit, Lock, ProviderConfig, RootHint bool
+	Providers                                     []Provider
+	Locks, Uses                                   []Value
+	Modules                                       []Module
+	Required                                      []Value
 }
 
 // Pipeline retains job and step order. Binding arguments, installation and
@@ -199,5 +199,35 @@ func Extract(s model.Snapshot) Facts {
 			f.renovate(file, b)
 		}
 	}
+	for dir := range s.RootHints {
+		if d := f.inputOwner(dir); d != nil {
+			d.RootHint = true
+		}
+	}
 	return f
+}
+
+// inputOwner stops at the closest configuration. A separate input tree
+// belongs to that configuration only if it starts in a conventional folder.
+func (f *Facts) inputOwner(dir string) *Directory {
+	if d := f.Dirs[dir]; d != nil {
+		return d
+	}
+	for dir != "." && dir != "/" {
+		child := strings.ToLower(path.Base(dir))
+		switch child {
+		case "docs", "documentation", "examples", "example", "tests", "test", "vendor", "modules", "fixtures":
+			return nil
+		}
+		dir = path.Dir(dir)
+		if d := f.Dirs[dir]; d != nil {
+			switch child {
+			case "env", "envs", "environment", "environments", "vars", "variables", "tfvars",
+				"config", "configs", "configuration", "configurations":
+				return d
+			}
+			return nil
+		}
+	}
+	return nil
 }

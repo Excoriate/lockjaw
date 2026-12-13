@@ -23,89 +23,110 @@ var glossary = map[string]string{
 }
 
 var offlineHelp = map[string]string{
-	"consumers": `lockjaw consumers REPORT.json --of SOURCE [--expect-ref REF] [--expect-repo NAME]...
+	"consumers": `lockjaw consumers REPORT.json --of SOURCE [options]
   lockjaw consumers review.json --of team/shared
-  lockjaw consumers review.json --of org/team/shared --expect-ref refs/tags/v1.2.0 -f json
+  lockjaw consumers review.json --of team/shared --expect-ref refs/tags/v1 -f json
 
-Show direct callers, including references with no finding. Use owner/repo or
-org/project/repo. Repeat --expect-repo with full caller labels to check a roster.
+Show direct callers, including references with no finding.
+Repeat --expect-repo with full caller labels to check a roster.
 For Azure use org/project/repo, including the organization. In a scan with
 Azure callers, spell GitHub callers gh:owner/repo. Remote names ignore case.
 Use refs/tags/v1.2.0 to require a tag. A short name also accepts
 the corresponding branch or tag. Omitted Azure resource refs default to main.
 A known mismatch returns 1 even on a partial scan. Otherwise incomplete
 evidence returns 4. The summary preserves the original scan decision.
-Use -f json, -o FILE, --limit 1..100 (default 25) and --offset N.
+All expectations apply to the full inventory, including rows on other pages.
 `,
 	"diff": `lockjaw diff BEFORE.json AFTER.json [-f json] [-o FILE]
-Compare two full scans with the same detectors. Incomplete evidence returns 4.
+Compare two full scans with matching detectors and gate settings.
+Use the same baseline and trusted suppressions. Mismatches return 2.
+Incomplete evidence returns 4.
 Otherwise the newer scan decides the exit status.
 `,
 	"tickets": `lockjaw tickets REPORT.json [--gating] [--owner NAME] [-o FILE]
 Draft Markdown by change, or use --group-by repo for one ticket per repository.
-Filter with --repo, --scope, --rule, --filter, --consumer-of, --severity or --gating.
 Use --owner for a default team. Repeat --owner-for REPO=TEAM to override it.
 Show 10 tickets by default. Page with --limit 1..100 and --offset N.
 Write all selected tickets with -o FILE unless you set --limit.
-  lockjaw tickets review.json --gating --owner Platform --owner-for org/apps/web=Web -o changes.md
+  lockjaw tickets review.json --owner Platform --owner-for org/apps/web=Web
 `,
-	"fix": `lockjaw fix REPORT.json --dry-run [--platform OS_ARCH]... [--gating] [-o FILE]
+	"fix": `lockjaw fix REPORT.json --dry-run [options]
 Print review steps without changing files or running Terraform.
-  lockjaw fix review.json --dry-run --platform linux_amd64 --platform darwin_arm64
+  lockjaw fix review.json --dry-run --platform linux_amd64
 Omit --platform to target the platform where the suggested command runs.
-Filter with --repo, --scope, --rule, --filter, --consumer-of, --severity or --gating.
 Show 25 findings by default. Page with --limit 1..100 and --offset N.
 Write all selected findings with -o FILE unless you set --limit.
 `,
 }
 
-func offline(cmd string, args []string) int {
-	var q report.ConsumerQuery
-	var owners report.Owners
-	var assigned []string
-	var repo string
-	var dry bool
-	var platforms []string
-	var o options
-	n := 1
+type offlineOptions struct {
+	options
+	query               report.ConsumerQuery
+	owners              report.Owners
+	assigned, platforms []string
+	repo                string
+	dry                 bool
+}
+
+func (o *offlineOptions) flags(cmd string) *pflag.FlagSet {
 	fs := pflag.NewFlagSet(cmd, pflag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVarP(&o.output, "output", "o", "", "")
-	switch cmd {
-	case "diff":
-		n = 2
-	case "consumers":
-		fs.StringVar(&q.Source, "of", "", "")
-		fs.StringVar(&q.ExpectRef, "expect-ref", "", "")
-		fs.StringArrayVar(&q.ExpectRepos, "expect-repo", nil, "")
-		fs.IntVar(&q.Limit, "limit", 25, "")
-		fs.IntVar(&q.Offset, "offset", 0, "")
-	case "tickets":
-		fs.StringVar(&owners.Default, "owner", "", "")
-		fs.StringArrayVar(&assigned, "owner-for", nil, "")
-		fs.StringVar(&o.group, "group-by", "change", "")
-	case "fix":
-		fs.BoolVar(&dry, "dry-run", false, "")
-		fs.StringArrayVar(&platforms, "platform", nil, "")
-	}
+	fs.StringVarP(&o.output, "output", "o", "", "write a new file (use .json for JSON where supported)")
+	fs.BoolVar(&o.force, "force", false, "replace an existing report at --output")
+	fs.StringVar(&o.color, "color", "auto", "auto, never or always. Saved data stays plain")
 	if cmd == "consumers" || cmd == "diff" {
-		fs.StringVarP(&o.format, "format", "f", "text", "")
+		fs.StringVarP(&o.format, "format", "f", "text", "text or json")
 	} else {
-		fs.BoolVar(&o.gating, "gating", false, "")
-		fs.StringVar(&o.scope, "scope", "", "")
-		fs.StringVar(&o.filter, "filter", "", "")
-		fs.StringVar(&o.rule, "rule", "", "")
-		fs.StringVar(&o.severity, "severity", "", "")
-		fs.StringVar(&o.consumerOf, "consumer-of", "", "")
-		fs.StringVar(&repo, "repo", "", "")
-		fs.IntVar(&o.limit, "limit", 0, "")
-		fs.IntVar(&o.offset, "offset", 0, "")
+		fs.BoolVar(&o.gating, "gating", false, "only findings that failed the gate")
+		fs.StringVar(&o.scope, "scope", "", "terraform or hygiene")
+		fs.StringVar(&o.filter, "filter", "", "search findings by name, location or source")
+		fs.StringVar(&o.rule, "rule", "", "only this rule ID")
+		fs.StringVar(&o.severity, "severity", "", "high, medium, low or info")
+		fs.StringVar(&o.consumerOf, "consumer-of", "", "select callers by source name")
+		fs.StringVar(&o.repo, "repo", "", "select a full repository label or local path")
+		fs.IntVar(&o.limit, "limit", 0, "page size (1–100)")
+		fs.IntVar(&o.offset, "offset", 0, "skip this many entries")
 	}
-	if err := fs.Parse(args); err != nil {
+	switch cmd {
+	case "consumers":
+		fs.StringVar(&o.query.Source, "of", "", "required source name, such as org/team/shared")
+		fs.StringVar(&o.query.ExpectRef, "expect-ref", "", "check every ref. Require tags with refs/tags/NAME")
+		fs.StringArrayVar(&o.query.ExpectRepos, "expect-repo", nil, "one expected caller per flag")
+		fs.IntVar(&o.query.Limit, "limit", 25, "page size (1–100)")
+		fs.IntVar(&o.query.Offset, "offset", 0, "number of references to skip")
+	case "tickets":
+		fs.StringVar(&o.owners.Default, "owner", "", "default team for unassigned tickets")
+		fs.StringArrayVar(&o.assigned, "owner-for", nil, "override the team for REPO=TEAM (repeatable)")
+		fs.StringVar(&o.group, "group-by", "change", "change or repo")
+	case "fix":
+		fs.BoolVar(&o.dry, "dry-run", false, "required. Show suggestions without applying them")
+		fs.StringArrayVar(&o.platforms, "platform", nil, "target OS_ARCH such as linux_amd64 (repeatable)")
+	}
+	return fs
+}
+
+func offline(cmd string, args []string) int {
+	var o offlineOptions
+	fs := o.flags(cmd)
+	n := 1
+	if cmd == "diff" {
+		n = 2
+	}
+	if err := parseFlags(fs, args); err != nil {
 		return bad(err)
 	}
+	if o.force && (o.output == "" || o.output == "-") {
+		return bad(errors.New("--force requires --output FILE"))
+	}
+	if !fs.Changed("format") && o.format == "text" && fileFormat(o.output) == "json" {
+		o.format = "json"
+	}
+	if !slices.Contains([]string{"auto", "never", "always"}, o.color) {
+		return bad(errors.New("--color must be auto, never or always"))
+	}
+	q := o.query
 	o.files = fs.Args()
-	if cmd == "fix" && !dry {
+	if cmd == "fix" && !o.dry {
 		return bad(errors.New("--dry-run is required. Lockjaw only previews changes"))
 	}
 	if len(o.files) != n || !slices.Contains([]string{"", "text", "json"}, o.format) {
@@ -132,7 +153,7 @@ func offline(cmd string, args []string) int {
 			}
 		}
 		if fs.Changed("repo") {
-			key, e := report.CallerName(repo)
+			key, e := report.CallerName(o.repo)
 			if e != nil {
 				return bad(fmt.Errorf("--repo: %w", e))
 			}
@@ -152,11 +173,11 @@ func offline(cmd string, args []string) int {
 		}
 		data, status, err = report.Diff(r, after, o.format == "json")
 	case "tickets":
-		owners.ByRepo, err = repositoryOwners(assigned, r.Coverage)
+		o.owners.ByRepo, err = repositoryOwners(o.assigned, r.Coverage)
 		if err != nil {
 			return bad(err)
 		}
-		data, err = report.TicketPage(r, owners, o.group, o.offset, o.limit)
+		data, err = report.TicketPage(r, o.owners, o.group, o.offset, o.limit)
 	case "fix":
 		count := len(r.Findings)
 		start := min(o.offset, count)
@@ -165,7 +186,7 @@ func offline(cmd string, args []string) int {
 			stop = start + min(o.limit, count-start)
 		}
 		r.Findings = r.Findings[start:stop]
-		data, err = report.Plan(r, platforms)
+		data, err = report.Plan(r, o.platforms)
 		if start != 0 || stop < count {
 			data = append([]byte(fmt.Sprintf("Showing %d of %d selected findings · offset %d\n", stop-start, count, o.offset)), data...)
 			if stop < count {
@@ -176,14 +197,19 @@ func offline(cmd string, args []string) int {
 	if err != nil {
 		return bad(err)
 	}
-	if code := deliver(o.output, data, nil); code != 0 {
+	if o.format == "text" {
+		data = o.emphasizeHeading(data)
+	}
+	if code := o.save(data, nil); code != 0 {
 		return code
 	}
 	return status
 }
 
-func (o options) validateDrafts(fs *pflag.FlagSet) error {
+func (o offlineOptions) validateDrafts(fs *pflag.FlagSet) error {
 	switch {
+	case fs.Changed("owner") && (strings.TrimSpace(o.owners.Default) == "" || report.Text(o.owners.Default) != o.owners.Default):
+		return errors.New("--owner needs a team name")
 	case o.limit < 0 || o.limit > 100 || o.limit == 0 && fs.Changed("limit") || o.offset < 0:
 		return errors.New("use --limit 1..100 and --offset 0 or greater")
 	case o.group != "" && o.group != "repo" && o.group != "change":

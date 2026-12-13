@@ -3,6 +3,7 @@ package report
 import "github.com/Excoriate/lockjaw/internal/model"
 
 type CoverageCounts struct {
+	NoInputs            int `json:"no_inputs,omitempty"`
 	Targets             int `json:"targets"`
 	DiscoveryIncomplete int `json:"discovery_incomplete"`
 	Complete            int `json:"read_complete"`
@@ -20,6 +21,9 @@ func Coverage(r model.Report) CoverageCounts {
 		}
 	}
 	for _, c := range r.Coverage {
+		if c.NoInputs {
+			n.NoInputs++
+		}
 		switch c.Read {
 		case "complete":
 			n.Complete++

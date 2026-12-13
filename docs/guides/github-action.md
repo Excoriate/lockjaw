@@ -71,6 +71,7 @@ of a trusted workflow. A local scan can’t resolve remote templates.
 | `targets` | `.` | One directory or remote target per line. Spaces inside names are preserved. |
 | `fail-on` | `high` | `high`, `medium`, `low` or `none`. Choosing `none` leaves coverage checks active. |
 | `gate-scope` | `all` | Choose `terraform` or `hygiene` to gate just that category. All findings and coverage remain in the report. |
+| `require-inputs` | `true` | Fail with exit 4 when a repository read contains no supported files. Set `false` only if that is expected. |
 | `format` | `sarif` | `sarif`, `json`, `yaml`, `csv`, `tsv`, `md`, `html`, `compact` or `table`. |
 | `baseline` | Unset | Path to a trusted baseline. Local identities include the absolute checkout path. |
 | `output` | Private file under `runner.temp` | A new file directly under `runner.temp`, such as `${{ runner.temp }}/lockjaw.sarif`. Custom paths require Python 3 and hard links. |
@@ -96,10 +97,11 @@ before retaining it. It can identify private repositories and file paths.
 ## What the repository tests
 
 [The Action contract](../../.github/workflows/action.yml) runs the composite
-Action directly from the checkout on Linux. It checks three outcomes.
+Action directly from the checkout on Linux. It checks four outcomes.
 
 | Scan | Expected result |
 | --- | --- |
+| Empty checkout with `fail-on: none` | Failed step, exit 4 and a `no-inputs` gap |
 | `examples/pinned` | Success, no findings, exit 0 |
 | `examples/harbor` | Failed step, six HIGH findings, exit 1 and a new file under the runner’s temporary directory |
 | Lockjaw’s entire checkout | Failed step, exit 4, a parse gap for the deliberately unfinished Terraform file and the loose Harbor version |

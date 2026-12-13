@@ -47,6 +47,7 @@ type inventory struct {
 	Missing           []string       `json:"missing_repositories,omitempty"`
 	Unexpected        []string       `json:"unexpected_repositories,omitempty"`
 	Verdict           string         `json:"verdict"`
+	Reason            string         `json:"reason,omitempty"`
 	ExitCode          int            `json:"exit_code"`
 	Offset            int            `json:"offset"`
 	Next              int            `json:"next_offset,omitempty"`
@@ -94,6 +95,9 @@ func (q ConsumerQuery) matches(d model.Dependency) bool {
 func (v *inventory) check(q ConsumerQuery, conflict bool) {
 	v.ExitCode = v.Summary.ExitCode
 	v.Verdict = "observed"
+	if v.References == 0 {
+		v.Verdict = "not_observed"
+	}
 	if q.ExpectRef == "" && len(q.ExpectRepos) == 0 {
 		return
 	}
@@ -117,11 +121,26 @@ func (v *inventory) check(q ConsumerQuery, conflict bool) {
 	}
 	// This command tests a separate assertion. A counterexample is conclusive
 	// even on incomplete scans. Summary keeps the original scan exit unchanged.
-	incomplete := !v.Summary.CoverageComplete || v.Coverage.Skipped > 0 || v.Redacted > 0 || v.Unresolved > 0 || v.References == 0 || v.RefVerdict == "unknown"
+	switch {
+	case v.ExitCode == 3:
+		v.Reason = "authentication failed"
+	case v.ExitCode == 130:
+		v.Reason = "scan interrupted"
+	case v.References == 0:
+		v.Reason = "no direct references observed"
+	case v.Redacted > 0:
+		v.Reason = "redacted sources cannot be checked"
+	case v.Unresolved > 0 || v.RefVerdict == "unknown":
+		v.Reason = "some references could not be verified"
+	case !v.Summary.CoverageComplete:
+		v.Reason = "incomplete scan coverage may hide callers"
+	case v.Coverage.Skipped > 0:
+		v.Reason = "skipped repositories may hide callers"
+	}
 	switch {
 	case v.RefVerdict == "mismatch" || v.RosterVerdict == "mismatch":
-		v.Verdict = "mismatch"
-	case incomplete || v.ExitCode == 130 || v.ExitCode == 3:
+		v.Verdict, v.Reason = "mismatch", ""
+	case v.Reason != "":
 		v.Verdict = "unknown"
 	default:
 		v.Verdict = "matched"
@@ -129,9 +148,10 @@ func (v *inventory) check(q ConsumerQuery, conflict bool) {
 	if v.ExitCode == 130 || v.ExitCode == 3 {
 		return
 	}
-	if v.Verdict == "mismatch" {
+	switch v.Verdict {
+	case "mismatch":
 		v.ExitCode = 1
-	} else if incomplete {
+	case "unknown":
 		v.ExitCode = 4
 	}
 }
@@ -180,10 +200,44 @@ func validCaller(name string) bool {
 	return platform == "ado" && n == 2 || platform == "gh" && n == 1
 }
 
+func validExpectedRef(ref string) bool {
+	name := ref
+	if tail, qualified := strings.CutPrefix(ref, "refs/"); qualified {
+		kind, short, ok := strings.Cut(tail, "/")
+		if !ok || (kind != "heads" && kind != "tags") {
+			return false
+		}
+		name = short
+	}
+	if strings.HasPrefix(name, "-") {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return fs.ValidPath(ref) && Text(ref) == ref && !strings.HasSuffix(ref, ".") && !strings.Contains(ref, "..") &&
+		!strings.ContainsAny(ref, " ~^:?*[\\") && !strings.Contains(ref, "@{") && ref != "@"
+}
+
 func inventoryFor(r model.Report, q ConsumerQuery) (inventory, error) {
 	v := inventory{Schema: "lockjaw/consumers/v1", Source: q.Source, Summary: r.Summary, Coverage: Coverage(r), RepositoriesByRef: map[string]int{}, Expected: q.ExpectRef, Offset: q.Offset, Rows: []consumer{}}
+	if _, err := CallerName(q.Source); err != nil || filepath.IsAbs(q.Source) {
+		return v, errors.New("--of needs owner/repo or org/project/repo without empty names or surrounding spaces")
+	}
 	if strings.HasPrefix(q.ExpectRef, "heads/") || strings.HasPrefix(q.ExpectRef, "tags/") {
 		return v, errors.New("--expect-ref needs refs/heads/NAME or refs/tags/NAME for a qualified ref")
+	}
+	switch {
+	case strings.ContainsAny(q.ExpectRef, " \r\n\t"):
+		return v, errors.New("--expect-ref cannot contain whitespace")
+	case q.ExpectRef == "refs/heads/" || q.ExpectRef == "refs/tags/":
+		return v, errors.New("--expect-ref needs a name after refs/heads/ or refs/tags/")
+	case strings.Contains(q.ExpectRef, ".."):
+		return v, errors.New("--expect-ref cannot contain two consecutive dots (..)")
+	case q.ExpectRef != "" && !validExpectedRef(q.ExpectRef):
+		return v, errors.New("invalid --expect-ref. Use a short name such as main or a full ref such as refs/tags/v1.2.0")
 	}
 	if r.Dependencies == nil {
 		return v, errors.New("report predates the dependency inventory. Scan again with -f json -o review.json")
@@ -299,10 +353,14 @@ func Consumers(r model.Report, q ConsumerQuery, asJSON bool) ([]byte, int, error
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "Direct consumers of %s\n%d repositories  ·  %d references  ·  %d unresolved\n", Text(v.Source), v.Repositories, v.References, v.Unresolved)
+	if v.References == 0 {
+		out.WriteString("No direct reference observed. Check --of and the scanned scope. This cannot prove absence.\n")
+	}
 	if v.Redacted > 0 {
 		fmt.Fprintf(&out, "%d redacted sources could not be checked.\n", v.Redacted)
 	}
-	fmt.Fprintf(&out, "Full scan   %s\n", Summary(r))
+	fmt.Fprintf(&out, "Full scan   %d gating  ·  %d skipped  ·  %d failed  ·  %d incomplete analyses\n",
+		r.Summary.Gating, v.Coverage.Skipped, v.Coverage.Failed, v.Coverage.AnalysisIncomplete)
 	if q.ExpectRef != "" {
 		fmt.Fprintf(&out, "Effective refs  %s  ·  expected %s  ·  %d mismatches  ·  %d implicit\n", v.RefVerdict, Text(q.ExpectRef), v.Mismatches, v.MissingRefs)
 	}
@@ -315,7 +373,13 @@ func Consumers(r model.Report, q ConsumerQuery, asJSON bool) ([]byte, int, error
 	for _, repo := range v.Unexpected {
 		fmt.Fprintf(&out, "Unexpected  %s\n", Text(repo))
 	}
+	if v.Reason != "" {
+		fmt.Fprintf(&out, "Reason  %s\n", v.Reason)
+	}
 	fmt.Fprintf(&out, "Result  %s  ·  exit %d\n\n", v.Verdict, v.ExitCode)
+	if v.References > 0 {
+		fmt.Fprintf(&out, "Showing %d of %d references · offset %d\n", len(v.Rows), v.References, v.Offset)
+	}
 	for _, c := range v.Rows {
 		fmt.Fprintf(&out, "%s  %s  %s  %s\n    %s  ·  read %s  ·  analysis %s  ·  lock %s  ·  %s\n", Text(c.Repository), Text(c.Kind), Text(cmp.Or(c.Ref, "(default) "+c.Effective)), Text(c.File), location(c.Path, c.Line), Text(c.Read), Text(c.Analysis), Text(c.Lock), Text(c.Status))
 	}

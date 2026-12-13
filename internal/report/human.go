@@ -26,6 +26,12 @@ func Summary(r model.Report) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "%d HIGH  ·  %d MEDIUM  ·  %d LOW  ·  %d INFO\n", by["HIGH"], by["MEDIUM"], by["LOW"], by["INFO"])
 	fmt.Fprintf(&out, "Coverage %s  ·  %d judged  ·  %d partial  ·  %d skipped  ·  %d failed\n", state, n.Complete+n.Partial, n.Partial, n.Skipped, n.Failed)
+	if r.Options.AllowPartial && !r.Summary.CoverageComplete {
+		out.WriteString("Warning  --allow-partial ignores gaps when deciding the exit status.\n")
+	}
+	if n.NoInputs > 0 {
+		fmt.Fprintf(&out, "No supported files  ·  %d of %d repositories read. Check the target.\n", n.NoInputs, n.Complete+n.Partial)
+	}
 	if n.DiscoveryIncomplete > 0 {
 		fmt.Fprintf(&out, "Incomplete discovery  ·  %d of %d targets\n", n.DiscoveryIncomplete, len(r.Targets))
 	}
@@ -45,6 +51,42 @@ func Summary(r model.Report) string {
 		out.WriteString("Gate scope  Terraform only  ·  coverage includes every source\n")
 	}
 	fmt.Fprintf(&out, "Gate %s  ·  %d gating  ·  exit %d\n", Text(r.Summary.Gate), r.Summary.Gating, r.Summary.ExitCode)
+	return out.String()
+}
+
+// Preview is only for a terminal too small for the viewer. Keep the decision
+// and recovery instructions on screen, even for thousands of findings.
+func Preview(r model.Report, width, height int) string {
+	width = max(1, width)
+	footer := strings.Split(strings.TrimSpace(Summary(r)), "\n")
+	limit := min(5, len(r.Findings), max(0, (height-len(footer)-6)/2))
+	var out strings.Builder
+	line := func(value string) {
+		out.WriteString(ansi.Truncate(Text(value), width, "…"))
+		out.WriteByte('\n')
+	}
+	if limit == 0 && len(r.Findings) > 0 {
+		line(fmt.Sprintf("Summary  %d selected findings", len(r.Findings)))
+	} else {
+		line(fmt.Sprintf("Preview  %d of %d selected findings", limit, len(r.Findings)))
+	}
+	for _, f := range r.Findings[:limit] {
+		line(fmt.Sprintf("%-6s  %s  %s", f.Severity, f.Rule, f.Repo.Display()))
+		where := location(f.Path, f.Line)
+		if n := ansi.StringWidth(where); n > width-2 {
+			where = ansi.TruncateLeft(where, n-width+3, "…")
+		}
+		line("  " + where)
+	}
+	if width < 60 {
+		line("--plain list   --open browser")
+	} else {
+		line("Full list  --plain    Browser  --open    Details  --no-tui")
+	}
+	for _, row := range footer[:len(footer)-1] {
+		line(row)
+	}
+	line(fmt.Sprintf("exit %d  ·  %d gating  ·  gate %s", r.Summary.ExitCode, r.Summary.Gating, r.Summary.Gate))
 	return out.String()
 }
 

@@ -120,6 +120,13 @@ func (f *Facts) hcl(file string, src []byte) {
 					continue
 				}
 				d.Locks = append(d.Locks, Value{at, Address(b.Labels[0], ""), v})
+			} else if len(b.Labels) == 1 && strings.HasSuffix(file, ".tf") {
+				// A provider configuration is evidence of a possible local-state
+				// root. A required_providers declaration alone is not.
+				if !d.ProviderConfig && !d.Backend {
+					d.At = at
+				}
+				d.ProviderConfig = true
 			}
 		case "terraform":
 			if path.Base(file) == "terragrunt.hcl" {

@@ -43,9 +43,9 @@ func TestStandaloneTemplateCoverage(t *testing.T) {
 		{"override", "", "init -lockfile=readonly -lockfile=update", "", 4},
 		{"upgrade", "", "init -upgrade", "", 1},
 		{"validation", "", "validate", "", 0},
-		{"trigger", "trigger: none\n", "init", "", 0},
-		{"pr", "pr: none\n", "init", "", 0},
-		{"schedule", "schedules: []\n", "init", "", 0},
+		{"trigger", "trigger: none\n", "init", "", 4},
+		{"pr", "pr: none\n", "init", "", 4},
+		{"schedule", "schedules: []\n", "init", "", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := tc.prefix + strings.Replace(initTemplate, "terraform init", "terraform "+tc.command, 1) + tc.suffix
@@ -64,7 +64,11 @@ func TestStandaloneTemplateCoverage(t *testing.T) {
 				return
 			}
 			gaps := r.Coverage[0].Gaps
-			if len(gaps) != 1 || gaps[0].Kind != "template" || gaps[0].Path != "build.yaml" || gaps[0].Line != 9 || !strings.Contains(gaps[0].Reason, "-lockfile=readonly") {
+			kind, clue := "template", "-lockfile=readonly"
+			if tc.prefix != "" {
+				kind, clue = "directory", "deploy"
+			}
+			if len(gaps) != 1 || gaps[0].Kind != kind || gaps[0].Path != "build.yaml" || gaps[0].Line != 9+strings.Count(tc.prefix, "\n") || !strings.Contains(gaps[0].Reason, clue) {
 				t.Fatalf("missing actionable init location: %+v", gaps)
 			}
 			run.Policy.Options.AllowPartial = true

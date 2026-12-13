@@ -54,9 +54,34 @@ func publish(name string, data []byte, replace bool) error {
 	return os.Rename(tmp.Name(), name)
 }
 
+// Explicit terminal styling never escapes into a file or a pipe.
+func (o options) emphasizeHeading(data []byte) []byte {
+	_, disabled := os.LookupEnv("NO_COLOR")
+	if o.color != "always" || disabled || o.output != "" || !terminal(os.Stdout) || os.Getenv("TERM") == "dumb" {
+		return data
+	}
+	heading, body, ok := strings.Cut(string(data), "\n")
+	if !ok || heading == "" {
+		return data
+	}
+	return []byte("\x1b[1;36m" + heading + "\x1b[0m\n" + body)
+}
+
 func deliver(name string, data []byte, err error) int {
+	return options{output: name, force: true}.save(data, err)
+}
+
+func (o options) save(data []byte, err error) int {
 	if err == nil {
-		err = publish(name, data, true)
+		err = publish(o.output, data, o.force)
+		switch {
+		case errors.Is(err, os.ErrExist):
+			err = fmt.Errorf("%s already exists. Choose another filename or use --force to replace it", o.output)
+		case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+			err = fmt.Errorf("create the output folder first or choose an existing folder for %s", o.output)
+		case errors.Is(err, os.ErrPermission):
+			err = fmt.Errorf("choose a writable output folder for %s", o.output)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lockjaw: could not deliver output:", report.Text(err.Error()))
@@ -73,12 +98,22 @@ func jsonOutput(name string, v any) int {
 	return deliver(name, append(b, '\n'), err)
 }
 
-func export(r model.Report, name string) error {
-	format := strings.TrimPrefix(strings.ToLower(filepath.Ext(name)), ".")
-	if format == "txt" {
-		format = "compact"
+func fileFormat(name string) string {
+	switch format := strings.ToLower(filepath.Ext(name)); format {
+	case ".txt":
+		return "compact"
+	case ".yml":
+		return "yaml"
+	case ".tsv", ".compact", ".json", ".md", ".html", ".yaml", ".csv", ".sarif":
+		return format[1:]
+	default:
+		return ""
 	}
-	if format != "tsv" && format != "compact" && format != "json" && format != "md" && format != "html" && format != "yaml" && format != "csv" && format != "sarif" {
+}
+
+func export(r model.Report, name string) error {
+	format := fileFormat(name)
+	if format == "" {
 		return errors.New("use .txt, .tsv, .json, .md, .html, .yaml, .csv or .sarif")
 	}
 	b, err := report.Render(r, format, "all")
@@ -86,8 +121,14 @@ func export(r model.Report, name string) error {
 		return err
 	}
 	err = publish(name, b, false)
-	if errors.Is(err, os.ErrExist) {
+	switch {
+	case errors.Is(err, os.ErrExist):
 		return errors.New("choose a new path to avoid replacing an existing file")
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return errors.New("choose an existing folder or create it first")
+	case errors.Is(err, os.ErrPermission):
+		return errors.New("choose a folder you can write to")
+	default:
+		return err
 	}
-	return err
 }

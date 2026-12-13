@@ -17,8 +17,7 @@ import (
 
 func Selected(name string) bool {
 	for dir := range strings.SplitSeq(name, "/") {
-		switch dir {
-		case ".git", ".terraform", ".terragrunt-cache", "node_modules":
+		if model.IgnoredDir(dir) {
 			return false
 		}
 	}
@@ -47,10 +46,14 @@ func localSnapshot(ctx context.Context, r model.Repo) model.Snapshot {
 			return missing(name)
 		}
 		if d.IsDir() {
-			switch d.Name() {
-			case ".git", ".terraform", ".terragrunt-cache", "node_modules":
+			if model.IgnoredDir(d.Name()) {
 				return fs.SkipDir
 			}
+			return nil
+		}
+		if d.Type().IsRegular() && s.RootHints.Note(name) {
+			// Bind the inference, not variable values, to this local read.
+			_, _ = fmt.Fprintf(h, "hint:%d:%s:", len(name), name)
 			return nil
 		}
 		if !Selected(name) {

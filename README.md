@@ -82,7 +82,11 @@ contains spaces. Use `ado:org` or `gh:owner` to scan all visible repositories.
 | Compare full reports | `lockjaw diff before.json after.json` |
 | Give an agent a small response | `lockjaw view review.json --brief -f json` |
 
-In the terminal, press **[** or **]** to resize the list, **Tab** to expand it
+Choose a new path for each report. `-o audit.md` selects Markdown and
+`-o review.json` saves a report you can reopen. Use `--force` only to
+replace a report you no longer need.
+
+In the terminal, press **←** or **→** to resize the list, **Tab** to expand it
 and **Enter** for details. Press **o** for the file at the scanned revision
 or **Shift+O** for the repository. Press **?** for all shortcuts.
 
@@ -117,6 +121,8 @@ Use `--no-cache` to avoid saving those inputs.
 
 **GitHub Actions.** The [composite action](docs/guides/github-action.md)
 scans a checkout, enforces the gate and leaves a report on the runner.
+It fails on an empty checkout. Use `lockjaw scan . --require-inputs` to
+check the same condition locally.
 The guide includes a workflow pinned to a full commit and shows how to
 read its outputs when the gate fails. Add this step after checkout on an
 Ubuntu runner with `contents: read` permission.

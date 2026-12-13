@@ -48,6 +48,11 @@ func refKind(raw string) string {
 
 func (j *judgment) reference(id string, r extract.Ref, at extract.At, subject string, runs, exposed bool) {
 	k := refKind(r.Raw)
+	// A version-shaped Azure short name can resolve to a branch. Only a
+	// qualified tag warrants the lower grade for repository resources.
+	if id == "TMPL-001" && versionTag.MatchString(r.Raw) {
+		k = "unqualified"
+	}
 	if k == "expression" {
 		j.gap(at, "reference", "reference depends on an unresolved expression")
 		return

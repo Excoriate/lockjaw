@@ -23,6 +23,15 @@
     "options": {
       "type": "object",
       "properties": {
+        "require_inputs": {
+          "type": "boolean",
+          "description": "Treat each read repository without selected inputs as an analysis gap."
+        },
+        "acceptance_digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 of baseline ceilings and trusted suppression rules, when supplied."
+        },
         "fail_on": {
           "enum": [
             "high",
@@ -417,6 +426,10 @@
     "coverage": {
       "type": "object",
       "properties": {
+        "no_inputs": {
+          "type": "boolean",
+          "description": "A complete read found zero supported files."
+        },
         "target": {
           "type": "string"
         },

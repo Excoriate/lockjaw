@@ -25,7 +25,10 @@ lockjaw baseline show accepted.json
 lockjaw scan . --baseline accepted.json
 ```
 
-Creation requires complete coverage. A fingerprint identifies the rule,
+Creation requires complete coverage and replaces an existing baseline file.
+New entries include the rule, repository, path and line alongside the severity
+ceiling. Older entries can only show the data originally recorded.
+A fingerprint identifies the rule,
 repository, path and subject. Moving a line alone preserves it. A higher
 severity breaks the acceptance. A local repository is identified by its
 absolute root path. Moving it creates a new identity. Use a remote target
@@ -54,6 +57,15 @@ the exact report values to narrow the exception. A repository's own
 It cannot lower the gate unless the caller explicitly delegates that power
 with `--trust-repo-suppressions`. An expired exception no longer grants a pass.
 Avoid that flag on untrusted branches.
+
+An unknown field in `--config` stops the scan with exit 2. Check the line
+and supported keys in the error. An unknown field in a repository’s
+`.lockjaw.yaml` produces a coverage gap with the line and allowed keys.
+Lockjaw ignores the invalid file and keeps the original findings. The
+default exit is 4. Open the file at that line to see the misspelling.
+For an invalid suppression, check its entry number and field in the gap.
+Use `lockjaw rules` to look up valid rule IDs. A missing field points
+to the start of its entry when the line is available.
 
 Check the environment when a local threshold differs from CI. Explicit flags
 take precedence over `LOCKJAW_FAIL_ON`, which overrides the file. Other supported

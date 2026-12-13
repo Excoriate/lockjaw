@@ -169,3 +169,16 @@ func TestQuitAsFailedReadArrivesCanStillRender(t *testing.T) {
 	}
 	checkView(t, m, "Read failed · access denied", "Coverage incomplete", "EXIT 4")
 }
+
+func TestNarrowListShowsRuleAndSourceOnEveryRow(t *testing.T) {
+	for _, width := range []int{80, 100, 120} {
+		m := replay(sample())
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		checkView(t, m, "LJ-MOD-001", "LJ-IMG-003", "main.tf:9", "container.yml:8")
+		key(m, 'e')
+		key(m, tea.KeyEnter)
+		checkView(t, m, "Enter a new file path", "review.html", "ctrl+u")
+		key(m, tea.KeyEsc)
+		checkView(t, m, "LJ-IMG-003")
+	}
+}

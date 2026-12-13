@@ -29,8 +29,9 @@ func Filter(r model.Report, q model.Filter) model.Report {
 			continue
 		}
 		if query != "" {
-			terms := []string{f.Repo.Label(), f.Path, f.Rule, f.Name, Subject(f), Title(f), f.Exposure["consumed"], f.Fingerprint}
-			if !strings.Contains(strings.ToLower(strings.Join(terms, "\n")), query) {
+			terms := []string{f.Repo.Label(), f.Path, f.Rule, f.Name, Subject(f), Title(f), f.Exposure["consumed"]}
+			matchID := len(query) >= 8 && strings.HasPrefix(f.Fingerprint, query)
+			if !matchID && !strings.Contains(strings.ToLower(strings.Join(terms, "\n")), query) {
 				continue
 			}
 		}
@@ -62,7 +63,10 @@ func selection(r model.Report) model.Selection {
 func ValidSelection(r model.Report) bool {
 	s := r.Selection
 	if s == nil {
-		return true
+		return len(r.Findings) == total(r.Summary)
+	}
+	if len(s.Filters) == 0 || slices.Contains(s.Filters, model.Filter{}) {
+		return false
 	}
 	expected := selection(r)
 	return s.Original == expected.Original && s.Selected == expected.Selected && s.Gating == expected.Gating && maps.Equal(s.BySeverity, expected.BySeverity)

@@ -152,7 +152,7 @@ func TestADOFanOutAndCache(t *testing.T) {
 			if q.Get("versionDescriptor.version") != "main" || q.Get("versionDescriptor.versionType") != "branch" || q.Get("recursionLevel") != "Full" {
 				t.Errorf("wrong branch: %v", q)
 			}
-			_, _ = io.WriteString(w, items(item("a.tf", "ok"), item("b.tf", "ok"), item("nested/c.tf", "ok"), item("empty.tf", ""), item("outside.md", "secret")))
+			_, _ = io.WriteString(w, items(item("a.tf", "ok"), item("b.tf", "ok"), item("nested/c.tf", "ok"), item("empty.tf", ""), item("outside.md", "secret"), item("nested/terraform.tfstate", "unselected")))
 		case strings.HasSuffix(r.URL.Path, "/blobs"):
 			var ids []string
 			if r.Method != http.MethodPost || r.Header.Get("Accept") != "application/zip" || json.NewDecoder(r.Body).Decode(&ids) != nil || len(ids) > 2 || !slices.Contains(ids, blob("ok")) {
@@ -178,7 +178,7 @@ func TestADOFanOutAndCache(t *testing.T) {
 			}
 		}
 		s := c.Read(t.Context(), repo("ado"), "")
-		if len(s.Files) != 4 || string(s.Files["nested/c.tf"]) != "ok" || s.Commit != commit || s.Reason != "" || len(s.Missing) > 0 {
+		if len(s.RootHints) != 1 || !s.RootHints["nested"] || len(s.Files) != 4 || string(s.Files["nested/c.tf"]) != "ok" || s.Commit != commit || s.Reason != "" || len(s.Missing) > 0 {
 			t.Fatalf("round %d: %+v", i, s)
 		}
 	}

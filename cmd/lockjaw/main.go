@@ -9,7 +9,7 @@ import (
 )
 
 func main() {
-	// A closed stdout is a delivery failure, including when a pipe closes early.
+	// Let the CLI handle EPIPE as a delivery failure if a reader disconnects.
 	signal.Ignore(syscall.SIGPIPE)
 	os.Exit(cli.Main(os.Args[1:]))
 }

@@ -115,6 +115,9 @@ func TestSavedReportAndBaseline(t *testing.T) {
 			}
 		}
 	}
+	if err := export(r, filepath.Join(dir, "missing", "test.json")); err == nil || !strings.Contains(err.Error(), "existing folder") {
+		t.Fatal("expected an actionable folder error", err)
+	}
 	if err := export(r, path+".unsupported"); err == nil {
 		t.Fatal("unknown format")
 	}

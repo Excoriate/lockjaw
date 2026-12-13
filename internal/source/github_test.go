@@ -133,7 +133,7 @@ func TestGitHubReadByObjectID(t *testing.T) {
 			if r.URL.Query().Get("recursive") != "1" {
 				t.Error("missing recursive")
 			}
-			_, _ = io.WriteString(w, gitTree(false, entry("a.tf", "ok"), entry("b.tf", "ok"), entry("c.tf", "raw"), entry("empty.tf", ""), entry("d.md", "ignored")))
+			_, _ = io.WriteString(w, gitTree(false, entry("a.tf", "ok"), entry("b.tf", "ok"), entry("c.tf", "raw"), entry("empty.tf", ""), entry("d.md", "ignored"), entry("terraform.tfvars", "ignored")))
 		case "/graphql":
 			q, vars := graphRequest(t, r)
 			if vars["owner0"] != "org" || vars["name0"] != "repo" || strings.Count(q, "object(") != 3 || strings.Contains(q, ".tf") || strings.Contains(q, blob("ignored")) || !strings.Contains(q, blob("raw")) {
@@ -152,7 +152,7 @@ func TestGitHubReadByObjectID(t *testing.T) {
 	v := repo("gh")
 	v.Head = commit
 	s := c.Read(t.Context(), v, "")
-	if s.Reason != "" || len(s.Files) != 4 || string(s.Files["b.tf"]) != "ok" || string(s.Files["c.tf"]) != "raw" || s.Commit != commit || c.Stats().Calls != 3 {
+	if !s.RootHints["."] || s.Reason != "" || len(s.Files) != 4 || string(s.Files["b.tf"]) != "ok" || string(s.Files["c.tf"]) != "raw" || s.Commit != commit || c.Stats().Calls != 3 {
 		t.Fatalf("snapshot: %+v", s)
 	}
 }
@@ -234,7 +234,7 @@ func tgz(t *testing.T, files map[string]string) []byte {
 }
 
 func TestGitHubTruncationRecovery(t *testing.T) {
-	valid := tgz(t, map[string]string{"a.tf": "a", "new.tf": "new", "readme": "ignored"})
+	valid := tgz(t, map[string]string{"a.tf": "a", "new.tf": "new", "readme": "ignored", "terraform.tfvars.json": "ignored"})
 	for _, tc := range []struct {
 		name    string
 		archive []byte
@@ -264,7 +264,7 @@ func TestGitHubTruncationRecovery(t *testing.T) {
 			})
 			s := c.Read(t.Context(), repo("gh"), commit)
 			if tc.reason == "" {
-				if s.Reason != "" || s.Recovered != "archive" || len(s.Files) != 2 || string(s.Files["new.tf"]) != "new" {
+				if s.Reason != "" || s.Recovered != "archive" || !s.RootHints["."] || len(s.Files) != 2 || string(s.Files["new.tf"]) != "new" {
 					t.Fatalf("recovery %+v", s)
 				}
 			} else if !strings.Contains(s.Reason, tc.reason) || !strings.Contains(s.Reason, "truncated") || len(s.Files) != 1 || string(s.Files["a.tf"]) != "a" || s.Recovered != "" {

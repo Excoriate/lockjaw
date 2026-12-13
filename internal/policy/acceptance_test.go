@@ -13,6 +13,40 @@ const exception = `rule: LJ-CORE-003
   reason: release freeze
   expires: 2030-01-30`
 
+func TestPolicyErrorNamesTheSetting(t *testing.T) {
+	for _, test := range []struct{ data, typo, hint string }{
+		{"supp_rules: []", "supp_rules", "suppressions"},
+		{"suppressions:\n- owmer: team", "owmer", "owner"},
+	} {
+		_, err := ParseConfig([]byte(test.data), nil)
+		if err == nil || !strings.Contains(err.Error(), test.typo) || !strings.Contains(err.Error(), test.hint) ||
+			!strings.Contains(err.Error(), "line ") || strings.Contains(err.Error(), "policy.Config") || strings.Contains(err.Error(), "model.Suppression") {
+			t.Errorf("want line, key and correct spelling for %q, got %v", test.typo, err)
+		}
+	}
+}
+
+func TestRepositoryPolicyGapPointsToFieldWithoutEchoingInput(t *testing.T) {
+	for _, test := range []struct {
+		data, hint string
+		line       int
+	}{
+		{"private_key: secret", "suppressions", 1},
+		{"suppressions:\n- owner: dev\n  rule: private_key", "lockjaw rules", 3},
+		{"suppressions:\n- rule: LJ-CORE-003\n  owner: platform\n  reason: private_key\n  expires: secret", "expires", 5},
+		{"suppressions:\n- rule: LJ-CORE-003\n  expires: 2030-10-10", "owner", 2},
+		{"suppressions:\n- rule: demo\n  private_key: secret", "owner", 3},
+	} {
+		s := model.Snapshot{Files: map[string][]byte{".lockjaw.yaml": []byte(test.data)}}
+		ex, gaps := Exceptions(s, map[string]bool{"LJ-CORE-003": true})
+		if len(ex) != 0 || len(gaps) != 1 || gaps[0].Line != test.line || gaps[0].Kind != "policy" ||
+			gaps[0].Path != ".lockjaw.yaml" || !strings.Contains(gaps[0].Reason, test.hint) ||
+			strings.Contains(gaps[0].Reason, "private_key") || strings.Contains(gaps[0].Reason, "secret") {
+			t.Errorf("wrong exception or gap: %+v %+v", ex, gaps)
+		}
+	}
+}
+
 func TestPolicyTrustBoundary(t *testing.T) {
 	known := map[string]bool{"LJ-CORE-003": true}
 	good := "suppressions:\n- " + exception + "\n"

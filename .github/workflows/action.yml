@@ -61,6 +61,26 @@ jobs:
           test "$REPORT" = "$RUNNER_TEMP/harbor.json"
           jq -e '.summary.coverage_complete and .summary.exit_code == 1 and .summary.by_severity.HIGH == 6' "$REPORT"
 
+      - name: Prepare an empty checkout
+        run: mkdir "$RUNNER_TEMP/empty-checkout"
+      - name: Reject a checkout without inputs
+        id: empty
+        uses: ./
+        continue-on-error: true
+        with:
+          targets: ${{ runner.temp }}/empty-checkout
+          format: json
+          fail-on: none
+      - name: Verify that empty checkout evidence survives
+        env:
+          OUTCOME: ${{ steps.empty.outcome }}
+          REPORT: ${{ steps.empty.outputs.path }}
+          CODE: ${{ steps.empty.outputs.exit-code }}
+        run: |
+          test "$OUTCOME" = failure
+          test "$CODE" = 4
+          jq -e '.coverage[0].no_inputs and .coverage[0].gaps[0].kind == "no-inputs" and (.summary.coverage_complete | not)' "$REPORT"
+
       - name: Scan Lockjaw including its incomplete fixtures
         id: checkout
         uses: ./

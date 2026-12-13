@@ -33,6 +33,7 @@ func observe(ctx context.Context, s model.Snapshot, known map[string]bool) obser
 		}
 		c.Read = "partial"
 	}
+	c.NoInputs = c.Read == "complete" && len(s.Files) == 0
 	v, gaps := policy.Exceptions(s, known)
 	c.Gaps = append(c.Gaps, gaps...)
 	facts := extract.Extract(s)

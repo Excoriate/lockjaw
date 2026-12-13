@@ -8,8 +8,8 @@ import (
 )
 
 const Schema = "lockjaw/report/v1"
-const RulesVersion = "1.0.1"
-const ExtractorVersion = "1.0.2"
+const RulesVersion = "1.0.2"
+const ExtractorVersion = "1.0.3"
 
 type Repo struct {
 	Platform string `json:"platform"`
@@ -59,6 +59,7 @@ type Gap struct {
 	Reason string `json:"reason"`
 }
 type Coverage struct {
+	NoInputs  bool     `json:"no_inputs,omitempty"`
 	Target    string   `json:"target"`
 	Repo      Repo     `json:"repo"`
 	Commit    string   `json:"commit"`
@@ -137,6 +138,8 @@ type Rule struct {
 	Preview  bool     `json:"preview"`
 }
 type Options struct {
+	RequireInputs         bool   `json:"require_inputs,omitempty"`
+	AcceptanceDigest      string `json:"acceptance_digest,omitempty"`
 	GateScope             string `json:"gate_scope,omitempty"`
 	FailOn                string `json:"fail_on"`
 	AllowPartial          bool   `json:"allow_partial"`

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -125,6 +126,11 @@ func reopen(name string) (model.Report, error) {
 // A saved projection can omit findings. It cannot contain more failures than
 // the unfiltered decision or invent a repository outside the coverage ledger.
 func consistent(r model.Report) bool {
+	if digest := r.Options.AcceptanceDigest; digest != "" {
+		if _, err := hex.DecodeString(digest); err != nil || len(digest) != 64 || strings.ToLower(digest) != digest {
+			return false
+		}
+	}
 	if r.Summary.GateScope != "" && r.Summary.GateScope != r.Options.GateScope {
 		return false
 	}
@@ -134,12 +140,15 @@ func consistent(r model.Report) bool {
 	observed := make(map[model.Repo]bool)
 	rows := make(map[string]model.Counts)
 	for _, row := range r.Coverage {
+		if row.NoInputs && (row.Read != "complete" || r.Options.RequireInputs && !slices.ContainsFunc(row.Gaps, func(g model.Gap) bool { return g.Kind == "no-inputs" })) {
+			return false
+		}
 		n := rows[row.Target]
 		n.Discovered++
 		switch row.Read {
 		case "complete", "partial":
 			n.Judged++
-			observed[row.Repo] = true
+			observed[row.Repo] = !row.NoInputs
 		case "skipped":
 			n.Skipped++
 		case "failed":
@@ -358,6 +367,13 @@ func execute(cmd string, o options) int {
 		}()
 	}
 	var r model.Report
+	smallScreen := false
+	if interactive {
+		// Avoid entering the alternate screen just to exit it again.
+		width, height, err := term.GetSize(int(os.Stderr.Fd()))
+		smallScreen = err == nil && !tui.Fits(width, height)
+		interactive = !smallScreen
+	}
 	if interactive {
 		_, noColor := os.LookupEnv("NO_COLOR")
 		result, fallback, err := tui.Run(events, final, controls.interrupt, export, noColor || o.color == "never")
@@ -367,7 +383,7 @@ func execute(cmd string, o options) int {
 		}
 		if err != nil || fallback {
 			interactive = false
-			fmt.Fprintln(os.Stderr, "lockjaw: interactive view unavailable. Using plain output (minimum 80×24).")
+			smallScreen = true
 		}
 	}
 	if r.Schema == "" {
@@ -387,22 +403,38 @@ func execute(cmd string, o options) int {
 		}
 		return jsonOutput(o.output, policy.Record(r))
 	}
-	if interactive {
-		if text(report.Summary(r)) != 0 {
+	if interactive || smallScreen {
+		output := report.Summary(r)
+		if smallScreen {
+			fmt.Fprintln(os.Stderr, "lockjaw: preview only (minimum 80×24).")
+			width, height, err := term.GetSize(int(os.Stdout.Fd()))
+			if err != nil || width <= 0 || height <= 0 {
+				width, height = 79, 23
+			}
+			output = report.Preview(r, width, height)
+		}
+		if text(output) != 0 {
 			return policy.Exit(false, false, r.Summary.ExitCode == 130, true, false, false, false)
 		}
 	} else {
 		b, err := o.render(r)
-		if o.open && o.output == "" && err == nil {
+		if o.format == "table" || o.format == "brief" {
+			b = o.emphasizeHeading(b)
+		}
+		temporary := o.open && o.output == ""
+		if temporary && err == nil {
 			var dir string
 			dir, err = os.MkdirTemp("", "lockjaw-report-*")
 			o.output = filepath.Join(dir, "report.html")
 		}
-		if deliver(o.output, b, err) != 0 {
+		if o.save(b, err) != 0 {
 			return policy.Exit(false, false, r.Summary.ExitCode == 130, true, false, false, false)
 		}
 		if o.format == "html" && o.output != "" && o.output != "-" && !o.quiet {
 			fmt.Fprintln(os.Stderr, "HTML report:", report.Text(o.output))
+			if temporary {
+				fmt.Fprintln(os.Stderr, "Private temporary report. Delete the file when you finish reviewing it.")
+			}
 		}
 		if o.open && browser.OpenReport(o.output) != nil {
 			fmt.Fprintln(os.Stderr, "lockjaw: browser unavailable. Open the saved file manually:", report.Text(o.output))

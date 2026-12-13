@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Refuse comparisons across different gates, baselines or trusted exceptions. Keep repositories without
+  supported files out of verified fixes.
+- Infer possible local-state roots from provider blocks, variable files,
+  state files and their backups.
+  Report a gap for missing init directories. Grade short Azure template
+  versions as unqualified refs.
+- Preserve named reports by default. Pass `--force` to replace one. Infer
+  formats from filenames and show locations in newly recorded baselines.
+- Keep the selected row when resizing. Open coverage on gaps and failures,
+  show rule IDs in narrow lists and offer arrow keys for changing pane widths.
+- Add Bash, Zsh, Fish and PowerShell completions and typo suggestions.
+- Detect empty checkouts with `--require-inputs`. The Action enables this by default.
+  The CLI rejects combining it with `--allow-partial`.
+- Match fingerprints by prefix starting at eight characters. Reject invalid
+  expected refs and explain how to fix an empty policy file.
 - Reject invalid local roots before accepting partial coverage. Surface
   unbound Azure templates and distinguish staging assumptions from reads.
 - Separate application and pipeline images. Retain the module ref, consumed

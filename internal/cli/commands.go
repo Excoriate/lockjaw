@@ -2,10 +2,12 @@
 package cli
 
 import (
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -40,9 +42,10 @@ const help = `lockjaw   ·   Terraform pinning audit
 
   Tokens    AZURE_DEVOPS_EXT_PAT, AZURE_DEVOPS_TOKEN · GH_TOKEN, GITHUB_TOKEN
   Views     Tab list / split   [ ] resize   Enter details   ? shortcuts
-  Exits     0 passed   1 gate failed   4 incomplete coverage
+  Exits     0 passed   1 gate failed   2 usage   3 authentication
+            4 incomplete coverage   5 delivery failed   130 interrupted
   Help      lockjaw scan --help   lockjaw view --help   lockjaw explain assumed
-  More      auth check   rules   baseline   fix   cache   skills   version
+  More      auth  rules  baseline  fix  cache  skills  version  completion
 `
 
 const credentials = `Targets   A directory, gh:owner[/repo] or ado:org[/project[/repo]]
@@ -84,7 +87,31 @@ func version() map[string]string {
 		}
 	}
 	stamp(info)
+	if strings.HasSuffix(info["version"], "+dirty") {
+		if digest := localDigest(); digest != "" {
+			info["version"] += "." + digest
+		}
+	}
 	return info
+}
+
+// An uncommitted local build has no unique source revision. Give its reports
+// the same short checksum a reviewer sees with shasum -a 256.
+func localDigest() string {
+	name, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	f, err := os.Open(name)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, f); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)[:6])
 }
 
 func stamp(info map[string]string) {
@@ -122,12 +149,14 @@ func cacheDir() (string, error) {
 func commandHelp(cmd string) string {
 	var intro string
 	switch cmd {
+	case "completion":
+		return completionHelp
 	case "diff", "consumers", "tickets", "fix":
-		return offlineHelp[cmd]
+		return offlineHelp[cmd] + "\nOptions\n" + (&offlineOptions{}).flags(cmd).FlagUsagesWrapped(79)
 	case "skills":
 		return skillUsage
 	case "auth":
-		return credentials
+		return "lockjaw auth check TARGET...    Check access and visible repositories\n\n" + credentials + "\nOptions\n" + flags(&options{}, cmd).FlagUsagesWrapped(79)
 	case "baseline":
 		return `lockjaw baseline create FILE TARGET...    Record a complete, unfiltered scan
 lockjaw baseline show FILE                Inspect accepted severity ceilings
@@ -162,7 +191,7 @@ Filters keep the original coverage, gate and exit. A brief cannot be reopened.
 		intro = `lockjaw scan TARGET... [options]   Audit the working tree or visible default branches
 
   lockjaw scan .                                            Interactive review
-  lockjaw scan 'ado:org/My Project' --html audit.html --open  Browse a saved report
+  lockjaw scan 'ado:org/My Project' --html audit.html --open  Save and open HTML
   lockjaw scan gh:owner/repo --plain --gating                Copy gate failures
   lockjaw scan ado:org gh:owner -f json -o audit.json        Save a full report
   lockjaw scan . --gate-scope terraform                      Gate Terraform only
@@ -178,11 +207,24 @@ Coverage still includes all sources. See lockjaw view --help for offline review.
 }
 
 func Main(args []string) int {
+	if len(args) >= 2 && args[0] == "help" {
+		args = []string{args[1], "--help"}
+	}
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" || args[0] == "-h" {
 		return text(help)
 	}
 	cmd, rest := args[0], args[1:]
-	if slices.Contains(rest, "--help") || slices.Contains(rest, "-h") {
+	if !slices.Contains(strings.Fields(commands), cmd) && cmd != "--version" {
+		if hint := suggest(cmd, strings.Fields(commands)); hint != "" {
+			return bad(fmt.Errorf("unknown command. Did you mean 'lockjaw %s'?", hint))
+		}
+		return bad(errors.New("unknown command, see 'lockjaw --help'"))
+	}
+	flagsOnly := rest
+	if stop := slices.Index(rest, "--"); stop >= 0 {
+		flagsOnly = rest[:stop]
+	}
+	if slices.Contains(flagsOnly, "--help") || slices.Contains(flagsOnly, "-h") {
 		return text(commandHelp(cmd))
 	}
 	jsonFlag := slices.Equal(rest, []string{"--format", "json"}) || slices.Equal(rest, []string{"--format=json"}) ||
@@ -190,6 +232,11 @@ func Main(args []string) int {
 	switch cmd {
 	case "diff", "consumers", "tickets", "fix":
 		return offline(cmd, rest)
+	case "completion":
+		if len(rest) != 1 || !slices.Contains(choices("completion"), rest[0]) {
+			return bad(errors.New("usage: lockjaw completion bash|zsh|fish|powershell"))
+		}
+		return text(completion(rest[0]))
 	case "skills":
 		return skillCommand(rest)
 	case "version", "--version":
@@ -246,7 +293,7 @@ func Main(args []string) int {
 			}
 		}
 		if len(rest) == 1 {
-			return bad(errors.New("unknown rule, see 'lockjaw rules'"))
+			return bad(errors.New("unknown rule or term. See 'lockjaw rules' or try assumed, contingent, judged, discovery, credential-visible or partial"))
 		}
 		return bad(errors.New("usage: lockjaw explain RULE"))
 	case "baseline":

@@ -40,6 +40,55 @@ func result(t *testing.T, f extract.Facts, idx rules.Index, rule string, want ..
 	return selected
 }
 
+func TestLocalRootHintsStayWithTheirConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		nested, root bool
+	}{
+		{"envs/prod.tfvars", false, true},
+		{"envs/prod/eu/prod.tfvars", false, true},
+		{"config/envs/prod/prod.tfvars", false, true},
+		{"configs/prod.tfvars", false, true},
+		{"variables/prod.tfvars", false, true},
+		{"environment/prod.tfvars", false, true},
+		{"envs/docs/prod.tfvars", false, false},
+		{"config/examples/prod.tfvars", false, false},
+		{"docs/envs/prod.tfvars", false, false},
+		{"envs/.terraform/providers/demo.tfvars", false, false},
+		{"envs/dev.tfvars.json", true, false},
+		{"examples/prod.tfvars", false, false},
+		{"terraform.tfstate.backup", false, true},
+		{"terraform.tfstate.backup.txt", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.NewReplacer(`backend "local" {}`, "", "~> 5.0", ">= 5.0").Replace(config)
+			files := map[string][]byte{"main.tf": []byte(body)}
+			if tc.nested {
+				files["envs/main.tf"] = []byte("locals { env = \"dev\" }")
+			}
+			s := model.Snapshot{Files: files}
+			s.RootHints.Note(tc.name)
+			f := extract.Extract(s)
+			findings, gaps, _ := rules.Assess(f, nil)
+			if len(gaps) != 0 || f.Dirs["."].RootHint != tc.root {
+				t.Fatalf("root=%v, gaps=%v", f.Dirs["."].RootHint, gaps)
+			}
+			if tc.nested && !f.Dirs["envs"].RootHint {
+				t.Error("lost nested root")
+			}
+			rule, severity := "LJ-PROV-010", "LOW"
+			if tc.root {
+				rule, severity = "LJ-PROV-001", "HIGH"
+			}
+			i := slices.IndexFunc(findings, func(f model.Finding) bool { return f.Rule == rule })
+			if i < 0 || findings[i].Path != "main.tf" || findings[i].Line != 5 || findings[i].Severity != severity ||
+				strings.Contains(findings[i].Exposure["root_basis"], "filename") != tc.root {
+				t.Fatalf("want %s %s at main.tf, got %+v", rule, severity, findings)
+			}
+		})
+	}
+}
+
 func TestPerAddressAndPerInvocation(t *testing.T) {
 	files := map[string]string{"root/main.tf": config, "root/.terraform.lock.hcl": lock, "ci.yml": `jobs:
 - job: stable

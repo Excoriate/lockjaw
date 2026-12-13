@@ -26,7 +26,7 @@ type options struct {
 	htmlFile, group, scope, consumerOf                  string
 	brief                                               bool
 	limit, offset                                       int
-	plain, open, gating, rowsOnly                       bool
+	plain, open, gating, rowsOnly, force                bool
 	noTUI, noCache, quiet, verbose                      bool
 	batch, maxArchive, cacheMB, workers                 int
 	timeout                                             time.Duration
@@ -50,17 +50,20 @@ func flags(o *options, cmd string) *pflag.FlagSet {
 		return f
 	}
 	f.StringVarP(&o.format, "format", "f", "table", "table, compact, brief, html, json, yaml, sarif, md, csv or tsv")
-	f.StringVarP(&o.output, "output", "o", "", "write one report atomically to FILE")
+	f.StringVarP(&o.output, "output", "o", "", "write a new file, inferring the format from its extension")
+	if cmd != "baseline" {
+		f.BoolVar(&o.force, "force", false, "replace an existing report at --output or --html")
+	}
 	f.StringVar(&o.show, "show", "medium", "table detail: high, medium or all")
 	f.StringVar(&o.rule, "rule", "", "show only this rule ID")
-	f.StringVar(&o.filter, "filter", "", "search repo, subject, path, rule, source or fingerprint")
+	f.StringVar(&o.filter, "filter", "", "search repo, subject, path, rule, source or fingerprint prefix (8+ characters)")
 	f.StringVar(&o.severity, "severity", "", "show only high, medium, low or info")
-	f.StringVar(&o.color, "color", "auto", "terminal colors: auto, always or never")
+	f.StringVar(&o.color, "color", "auto", "terminal only: auto, always or never. NO_COLOR wins")
 	f.BoolVar(&o.plain, "plain", false, "one row per finding, ready to copy")
 	f.BoolVar(&o.brief, "brief", false, "rank groups with a sample each, add -f json for agents")
 	f.StringVar(&o.group, "group-by", "repo", "brief by repo, rule, change or source")
-	f.IntVar(&o.limit, "limit", 5, "brief groups to show (1–100)")
-	f.IntVar(&o.offset, "offset", 0, "brief groups to skip")
+	f.IntVar(&o.limit, "limit", 5, "groups to show (1–100), implies --brief")
+	f.IntVar(&o.offset, "offset", 0, "groups to skip, implies --brief")
 	f.BoolVar(&o.rowsOnly, "rows-only", false, "only finding rows in --plain, CSV or TSV")
 	f.StringVar(&o.scope, "scope", "", "display terraform or hygiene only, preserving the full gate")
 	f.StringVar(&o.consumerOf, "consumer-of", "", "find callers by dependency name or source fragment")
@@ -72,8 +75,8 @@ func flags(o *options, cmd string) *pflag.FlagSet {
 		return f
 	}
 	f.StringArrayVar(&o.files, "repos-file", nil, "read additional targets from FILE")
-	f.StringArrayVar(&o.filters.Include, "include", nil, "include matching repository names (glob)")
-	f.StringArrayVar(&o.filters.Exclude, "exclude", nil, "skip matching repository names (glob)")
+	f.StringArrayVar(&o.filters.Include, "include", nil, "include matching names in remote listings (glob)")
+	f.StringArrayVar(&o.filters.Exclude, "exclude", nil, "skip matching names in remote listings (glob)")
 	f.BoolVar(&o.filters.Archived, "include-archived", false, "read archived repositories")
 	f.BoolVar(&o.filters.Forks, "include-forks", false, "read forks")
 	f.StringVar(&o.filters.Topic, "topic", "", "filter GitHub inventory by topic")
@@ -86,6 +89,7 @@ func flags(o *options, cmd string) *pflag.FlagSet {
 		f.StringVar(&o.policy.Options.GateScope, "gate-scope", "all", "gate all, terraform or hygiene findings, always check coverage")
 	}
 	f.StringVar(&o.policy.Options.FailOn, "fail-on", "high", "gate: high, medium, low or none")
+	f.BoolVar(&o.policy.Options.RequireInputs, "require-inputs", false, "report a gap for each repository read with no supported files")
 	f.BoolVar(&o.policy.Options.AllowPartial, "allow-partial", false, "gate findings despite incomplete coverage")
 	f.BoolVar(&o.policy.Options.Preview, "preview", false, "include preview rules in the gate")
 	f.BoolVar(&o.policy.Options.TrustRepoSuppressions, "trust-repo-suppressions", false, "let scanned repositories suppress findings")
@@ -102,7 +106,7 @@ func flags(o *options, cmd string) *pflag.FlagSet {
 func parse(cmd string, args []string) (options, error) {
 	var o options
 	f := flags(&o, cmd)
-	if err := f.Parse(args); err != nil {
+	if err := parseFlags(f, args); err != nil {
 		return o, err
 	}
 	if os.Getenv("LOCKJAW_NO_TUI") == "1" {
@@ -128,6 +132,14 @@ func parse(cmd string, args []string) (options, error) {
 			return o, errors.New("--open requires HTML, try --open or --html report.html --open")
 		}
 		o.format = "html"
+	}
+	if o.force && (o.output == "" || o.output == "-") {
+		return o, errors.New("--force requires --output FILE or --html FILE.html")
+	}
+	if !f.Changed("format") && !o.plain && !o.open && !f.Changed("html") {
+		if inferred := fileFormat(o.output); inferred != "" {
+			o.format = inferred
+		}
 	}
 	if o.format == "brief" {
 		o.brief, o.format = true, "table"
@@ -181,6 +193,8 @@ func parse(cmd string, args []string) (options, error) {
 		}
 		o.files = f.Args()
 		return o, nil
+	case o.policy.Options.RequireInputs && o.policy.Options.AllowPartial:
+		return o, errors.New("--require-inputs conflicts with --allow-partial. Remove --allow-partial to fail on empty checkouts")
 	case o.quiet && o.verbose:
 		return o, errors.New("choose either --quiet or --verbose")
 	}
@@ -243,6 +257,7 @@ func parse(cmd string, args []string) (options, error) {
 	if cmd == "scan" && !slices.Contains([]string{"all", "terraform", "hygiene"}, o.policy.Options.GateScope) {
 		return o, errors.New("--gate-scope must be all, terraform or hygiene")
 	}
+	o.policy.Options.FailOn = strings.ToLower(o.policy.Options.FailOn)
 	if !slices.Contains([]string{"high", "medium", "low", "none"}, o.policy.Options.FailOn) {
 		return o, errors.New("--fail-on must be high, medium, low or none")
 	}
@@ -291,6 +306,11 @@ func parse(cmd string, args []string) (options, error) {
 	if err != nil {
 		return o, err
 	}
+	if (f.Changed("include") || f.Changed("exclude")) && !slices.ContainsFunc(o.targets, func(t target.Target) bool {
+		return t.Platform != "local" && !t.Exact()
+	}) {
+		return o, errors.New("--include and --exclude filter remote listings only. Use --filter to select findings in a local or named repository")
+	}
 	if o.ref != "" && (len(o.targets) != 1 || !o.targets[0].Exact()) {
 		return o, errors.New("--ref needs one explicitly named remote repository")
 	}
@@ -305,7 +325,7 @@ func parse(cmd string, args []string) (options, error) {
 			}
 		}
 	}
-	if cmd == "baseline" && (o.output != "" || o.baseline != "" || o.rule != "" || o.filter != "" || o.severity != "" || f.Changed("format")) {
+	if cmd == "baseline" && (o.output != "" || o.baseline != "" || o.rule != "" || o.filter != "" || o.severity != "" || o.gating || o.scope != "" || o.consumerOf != "" || o.brief || o.plain || o.open || f.Changed("format")) {
 		return o, errors.New("baseline create takes a destination and unfiltered targets")
 	}
 	return o, nil

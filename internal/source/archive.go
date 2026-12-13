@@ -102,11 +102,13 @@ func (c *Client) recover(ctx context.Context, s *model.Snapshot, t tree) error {
 		return err
 	}
 	s.Files = a.files
+	s.RootHints = a.rootHints
 	s.Recovered = "archive"
 	return nil
 }
 
 type archive struct {
+	rootHints        model.RootHints
 	selectPath       func(string) bool
 	files            map[string][]byte
 	remaining, total int64
@@ -122,7 +124,7 @@ func (a *archive) member(name string, size int64, regular bool, r io.Reader) err
 	}
 	a.remaining -= size
 	reader := io.LimitReader(r, size+1)
-	if !a.selectPath(name) {
+	if regular && a.rootHints.Note(name) || !a.selectPath(name) {
 		if n, err := io.Copy(io.Discard, reader); err != nil || n != size {
 			return errMalformed
 		}

@@ -41,6 +41,15 @@ func (run Run) Execute(ctx context.Context) model.Report {
 		known[def.ID] = true
 	}
 	observations := p.readAll(ctx, inv, known, notify)
+	trusted := map[string][]policy.Exception{}
+	if run.Policy.Options.TrustRepoSuppressions {
+		for key, observation := range observations {
+			if len(observation.exceptions) > 0 {
+				trusted[key] = observation.exceptions
+			}
+		}
+	}
+	r.Options.AcceptanceDigest = run.Policy.AcceptanceDigest(trusted)
 	idx := p.resolve(ctx, inv, observations, notify)
 	for i, k := range slices.Sorted(maps.Keys(observations)) {
 		v := observations[k]
@@ -55,6 +64,9 @@ func (run Run) Execute(ctx context.Context) model.Report {
 			gaps = append(gaps, missing...)
 		}
 		c := v.coverage
+		if c.NoInputs && r.Options.RequireInputs {
+			c.Gaps = append(c.Gaps, model.Gap{Kind: "no-inputs", Reason: "No supported files. Check the checkout and working directory."})
+		}
 		c.Gaps = append(c.Gaps, gaps...)
 		c.Analysis = "complete"
 		seen := map[string]bool{}

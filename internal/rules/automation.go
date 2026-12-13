@@ -403,16 +403,29 @@ func (j *judgment) run(at extract.At, s extract.Step, c context, env map[string]
 		}
 		j.add(id, level, at, site.subject(), why, x)
 	}
-	if s.Version != "init" || site.readonly || site.origin != nil {
+	if s.Version != "init" {
 		return
 	}
-	if consumers := j.consumers(s.Path); len(consumers) > 0 {
+	// Reusable templates run in the caller's checkout. Only require the
+	// named directory where this scan can bind it to a specific checkout.
+	standalone := p.ADO && !p.Direct && len(p.Params) > 0 && c.include.Path == ""
+	var consumers []string
+	if site.origin == nil && (!site.readonly || j.f.Dirs[dir] == nil) {
+		consumers = j.consumers(s.Path)
+	}
+	if dir != "?" && dir != "." && j.f.Dirs[dir] == nil && (site.origin != nil || !standalone && len(consumers) == 0) {
+		j.gap(at, "directory", "no Terraform configuration found in init directory "+dir+". Check the checkout root or generated files.")
+	}
+	if site.readonly || site.origin != nil {
+		return
+	}
+	if len(consumers) > 0 {
 		j.add("PROV-009", "MEDIUM", at, c.job, "init can update locks for "+strings.Join(consumers, ", "), site.executionExposure())
 		return
 	}
 	// A template signature alone cannot establish cross-repository use.
 	// Explicit upgrades already have a decision independent of the caller.
-	if !upgrading && p.ADO && !p.Direct && len(p.Params) > 0 && c.include.Path == "" && j.f.Dirs[dir] == nil {
+	if !upgrading && standalone && j.f.Dirs[dir] == nil {
 		j.gap(at, "template", "init lacks -lockfile=readonly and has no known caller or root. Scan the consuming pipelines with this template.")
 	}
 }

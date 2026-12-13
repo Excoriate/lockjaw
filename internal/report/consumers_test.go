@@ -159,3 +159,16 @@ func TestCallerAssertionsAcrossIncompleteScans(t *testing.T) {
 		t.Fatal("invented a module default")
 	}
 }
+
+func TestExpectedRefSyntax(t *testing.T) {
+	for _, bad := range []string{"main ", " main", "refs/heads/", "refs/tags/", "refs/tags/a..b", "n\\t", "refs/tags/v1/", "refs/heads/.", "refs/pull/42"} {
+		if validExpectedRef(bad) {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	for _, good := range []string{"main", "refs/heads/team/main", "refs/tags/v1.2.0", "release/2026", "v1+build"} {
+		if !validExpectedRef(good) {
+			t.Errorf("rejected %q", good)
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -23,6 +24,11 @@ const (
 	minWidth  = 80
 	minHeight = 24
 )
+
+// Fits reports whether a terminal can display the interactive controls.
+func Fits(width, height int) bool {
+	return width >= minWidth && height >= minHeight
+}
 
 // ErrInterrupted reports a second interrupt while the scan is still active.
 var ErrInterrupted = errors.New("scan interrupted twice")
@@ -46,7 +52,7 @@ type screen struct {
 	width, height             int
 	noColor                   bool
 	rows                      []model.Finding
-	coverage                  []model.Coverage
+	coverage                  []coverageItem
 	selected, covered, scroll int
 	hiddenGates               int
 	exportRoot                string
@@ -99,8 +105,8 @@ func (m *screen) poll() tea.Cmd {
 	// Live coverage does not yet include target rows. Preserve an open
 	// repository when rows move under it or discovery rows arrive.
 	var repo string
-	if m.ledger && m.detail && m.covered < len(m.coverage) {
-		repo = m.coverage[m.covered].Repo.Key()
+	if m.ledger && m.detail && m.covered < len(m.coverage) && m.coverage[m.covered].repo != nil {
+		repo = m.coverage[m.covered].repo.Repo.Key()
 	}
 	if m.takeFinal() {
 		m.focusRepo(repo)
@@ -158,8 +164,8 @@ func (m *screen) focusRepo(repo string) {
 		return
 	}
 	for i, c := range m.coverage {
-		if c.Repo.Key() == repo {
-			m.covered = i + len(m.result.Targets)
+		if c.repo != nil && c.repo.Repo.Key() == repo {
+			m.covered = i
 			return
 		}
 	}
@@ -210,27 +216,61 @@ func (m *screen) rebuild() {
 		}
 	}
 	m.selected = min(m.selected, max(0, len(m.rows)-1))
-	m.coverage = slices.Clone(m.result.Coverage)
-	slices.SortStableFunc(m.coverage, func(a, b model.Coverage) int { return cmp.Compare(priority(a), priority(b)) })
-	m.covered = min(m.covered, max(0, len(m.result.Targets)+len(m.coverage)-1))
+	m.coverage = orderedCoverage(m.result)
+	m.covered = min(m.covered, max(0, len(m.coverage)-1))
 }
 
-func priority(c model.Coverage) int {
+// One order for rendering, navigation and links. Keep discovery and
+// repository counts separate even when their gaps appear side by side.
+type coverageItem struct {
+	target *model.Target
+	repo   *model.Coverage
+	number int
+}
+
+func (item coverageItem) priority() int {
 	switch {
-	case c.Read == "failed":
-		return 0
-	case c.Read == "partial" || c.Analysis == "incomplete":
+	case item.target != nil:
+		if item.target.Discovery != "complete" {
+			return 0
+		}
+		return 4
+	case item.repo.Read == "failed":
 		return 1
-	case c.Read == "skipped":
+	case item.repo.Read == "partial" || item.repo.Analysis == "incomplete":
 		return 2
-	default:
+	case item.repo.Read == "skipped" || item.repo.NoInputs:
 		return 3
+	default:
+		return 5
 	}
+}
+
+func orderedCoverage(r model.Report) []coverageItem {
+	rows := make([]coverageItem, 0, len(r.Targets)+len(r.Coverage))
+	for i := range r.Targets {
+		rows = append(rows, coverageItem{target: &r.Targets[i]})
+	}
+	for i := range r.Coverage {
+		rows = append(rows, coverageItem{repo: &r.Coverage[i]})
+	}
+	slices.SortStableFunc(rows, func(a, b coverageItem) int { return cmp.Compare(a.priority(), b.priority()) })
+	var targets, repos int
+	for i, row := range rows {
+		if row.target != nil {
+			targets++
+			rows[i].number = targets
+		} else {
+			repos++
+			rows[i].number = repos
+		}
+	}
+	return rows
 }
 
 func (m *screen) position() (int, int) {
 	if m.ledger {
-		return m.covered, len(m.result.Targets) + len(m.coverage)
+		return m.covered, len(m.coverage)
 	}
 	return m.selected, len(m.rows)
 }
@@ -246,10 +286,10 @@ func (m *screen) destinations() (file, repo, unavailable string) {
 		return "", "", "No web link. No finding selected."
 	case !m.ledger:
 		selectedRepo = m.rows[i].Repo
-	case i < len(m.result.Targets):
-		return "", "", "Select a repository below the discovery rows."
+	case m.coverage[i].target != nil:
+		return "", "", "Select a repository to open its web page."
 	default:
-		selectedRepo = m.coverage[i-len(m.result.Targets)].Repo
+		selectedRepo = m.coverage[i].repo.Repo
 	}
 	if selectedRepo.Platform == "local" {
 		return "", "", "No web link for a local working tree."
@@ -293,12 +333,12 @@ func (m *screen) openWeb(file bool) tea.Cmd {
 func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		initial := m.width == 0 && m.height == 0
 		m.width, m.height = msg.Width, msg.Height
-		if m.width < minWidth || m.height < minHeight {
+		if initial && !Fits(m.width, m.height) {
 			m.fallback = true
 			return m, tea.Quit
 		}
-		m.scroll = 0
 	case refresh:
 		if !m.ready {
 			return m, m.poll()
@@ -317,7 +357,7 @@ func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.key(msg.String(), msg.Text)
 	case tea.PasteMsg:
-		if m.prompt != "" {
+		if Fits(m.width, m.height) && m.prompt != "" {
 			m.edit("", msg.Content)
 		}
 	}
@@ -326,7 +366,7 @@ func (m *screen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *screen) key(k, text string) tea.Cmd {
 	m.notice = ""
-	if k == "ctrl+c" || k == "q" && m.prompt == "" {
+	if k == "ctrl+c" || k == "q" && (m.prompt == "" || !Fits(m.width, m.height)) {
 		if m.takeFinal() {
 			return tea.Quit
 		}
@@ -339,6 +379,9 @@ func (m *screen) key(k, text string) tea.Cmd {
 		}
 		m.stopping = true
 		m.quitting = k == "q"
+		return nil
+	}
+	if !Fits(m.width, m.height) && m.width != 0 {
 		return nil
 	}
 	if m.prompt != "" {
@@ -360,12 +403,21 @@ func (m *screen) key(k, text string) tea.Cmd {
 	case "tab":
 		m.listOnly = !m.detail && !m.listOnly
 		m.detail, m.scroll = false, 0
-	case "[", "]":
+	case "[", "]", "left", "right":
 		m.listOnly, m.detail, m.scroll = false, false, 0
-		if k == "[" {
-			m.splitOffset = max(-20, m.splitOffset-10)
-		} else {
-			m.splitOffset = min(30, m.splitOffset+10)
+		step := 10
+		if k == "[" || k == "left" {
+			step = -10
+		}
+		was := m.listWidth()
+		offset := m.splitOffset
+		m.splitOffset = min(30, max(-20, offset+step))
+		if m.listWidth() == was {
+			m.splitOffset = offset
+		}
+		m.notice = fmt.Sprintf("List %d columns · ← narrower · → wider", m.listWidth())
+		if m.listWidth() == was {
+			m.notice += " · limit reached"
 		}
 	case "c":
 		m.ledger = !m.ledger
@@ -482,8 +534,8 @@ func (m *screen) edit(key, text string) {
 		return
 	case "enter":
 		if m.prompt == "Export" {
-			if m.input == "" {
-				m.notice = "Enter a new file path."
+			if strings.TrimSpace(m.input) == "" {
+				m.notice = "Enter a new file path. Try review.html or audit.json."
 				return
 			}
 			if err := m.export(m.filtered(), m.input); err != nil {

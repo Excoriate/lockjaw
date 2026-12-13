@@ -46,7 +46,18 @@ func TestProtectionScopeLaw(t *testing.T) {
 		}
 		files["ci.yml"] = ci
 		findings, gaps, _ := rules.Assess(snapshot(t, "law", files), nil)
-		if (len(gaps) > 0) != staged {
+		var directory, lineage bool
+		for _, gap := range gaps {
+			switch gap.Kind {
+			case "directory":
+				directory = strings.Contains(gap.Reason, "other")
+			case "lineage":
+				lineage = true
+			default:
+				t.Fatalf("state %06b unexpected gap %+v", state, gap)
+			}
+		}
+		if lineage != staged || directory != unrelated {
 			t.Fatalf("state %06b gaps %+v", state, gaps)
 		}
 		grades := map[string]string{}

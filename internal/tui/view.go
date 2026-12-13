@@ -65,8 +65,24 @@ func (m *screen) ends(left, right string, width int) string {
 func (m *screen) bodyHeight() int { return m.height - 11 }
 
 func (m *screen) View() tea.View {
-	if m.width < minWidth || m.height < minHeight {
-		return tea.NewView("")
+	if !Fits(m.width, m.height) {
+		// During a resize keep the selection, filters and pending export.
+		// A terminal that starts small is handled by the CLI preview.
+		message := "Resize to 80×24 to resume · q quit"
+		if m.width < 35 {
+			message = "80×24 · q quit"
+		}
+		rows := []string{message}
+		if m.ready && m.height > 1 {
+			rows = append(rows, strings.Split(strings.TrimSpace(report.Summary(m.result)), "\n")...)
+		}
+		rows = rows[:min(max(0, m.height), len(rows))]
+		for i, row := range rows {
+			rows[i] = ansi.Truncate(row, max(0, m.width), "…")
+		}
+		v := tea.NewView(strings.Join(rows, "\n"))
+		v.AltScreen = true
+		return v
 	}
 	w := m.width - 4
 	rows := m.header(w)
@@ -198,7 +214,7 @@ func (m *screen) contextLine(n report.CoverageCounts, w int) string {
 	}
 	if n.AnalysisIncomplete > 0 {
 		causes = append(causes, fmt.Sprintf("Analysis gaps %d/%d", n.AnalysisIncomplete, n.Complete+n.Partial))
-		for _, c := range m.coverage {
+		for _, c := range m.result.Coverage {
 			if len(c.Gaps) > 0 && c.Gaps[0].Kind != "" {
 				causes = append(causes, report.Text(c.Gaps[0].Kind))
 				break
@@ -206,7 +222,7 @@ func (m *screen) contextLine(n report.CoverageCounts, w int) string {
 		}
 	}
 	if len(causes) == 0 && (n.Failed > 0 || n.Partial > 0) {
-		c := m.coverage[0]
+		c := m.coverage[0].repo
 		if c.Reason != "" {
 			causes = append(causes, "Read "+c.Read, report.Text(c.Reason))
 		}
@@ -257,10 +273,15 @@ func (m *screen) meter(w int) string {
 	return b.String()
 }
 
-func (m *screen) split(w int) []string {
+func (m *screen) listWidth() int {
 	const minPane = 23
+	available := m.width - 9
+	return max(minPane, min(available-minPane, available*(45+m.splitOffset)/100))
+}
+
+func (m *screen) split(w int) []string {
 	available := w - 5
-	left := max(minPane, min(available-minPane, available*(45+m.splitOffset)/100))
+	left := m.listWidth()
 	right := available - left
 	if m.listOnly {
 		left = w
@@ -277,6 +298,13 @@ func (m *screen) split(w int) []string {
 		name = "Gating"
 	}
 	count := fmt.Sprintf("  %d/%d", min(i+1, n), n)
+	if m.ledger && n > 0 {
+		item := m.coverage[i]
+		count = fmt.Sprintf(" · repo %d/%d", item.number, len(m.result.Coverage))
+		if item.target != nil {
+			count = fmt.Sprintf(" · target %d/%d", item.number, len(m.result.Targets))
+		}
+	}
 	leftHead := m.label(name, white) + m.text(count)
 	if ansi.StringWidth(leftHead)+len(group) < left {
 		leftHead = m.ends(leftHead, m.text(group), left)
@@ -298,6 +326,8 @@ func (m *screen) split(w int) []string {
 			a = m.text("No matches")
 			if !m.ready {
 				a = m.text("Waiting for results…")
+			} else if len(m.result.Coverage) == 1 && m.result.Coverage[0].NoInputs {
+				a = m.text("No supported files")
 			} else if m.listOnly {
 				a = m.text("No matches · esc clear filters · c check coverage")
 			}
@@ -339,18 +369,21 @@ func (m *screen) listRow(index, part, width int, active bool) string {
 				if scope := cmp.Or(f.Repo.Project, f.Repo.Org); scope != "" && room > ansi.StringWidth(title)+5 {
 					title += " · " + scope
 				}
-				title = pad(shortName(title, room), room) + "  " + f.Rule
+				title = shortName(title, room) + "  " + f.Rule
 			}
 		} else {
 			title = shortName(title, width-9)
 		}
-	case index < len(m.result.Targets):
-		t := m.result.Targets[index]
+	case m.coverage[index].target != nil:
+		t := m.coverage[index].target
 		tag, title, sub = t.Discovery, t.Target, cmp.Or(t.Reason, "Inventory · "+t.InventoryBasis)
 	default:
-		c := m.coverage[index-len(m.result.Targets)]
+		c := m.coverage[index].repo
 		tag, title, sub = c.Read, cmp.Or(c.Repo.Name, c.Repo.Display()), cmp.Or(c.Reason, "Analysis · "+cmp.Or(c.Analysis, "pending"))
 		title = shortName(title, width-13)
+		if c.NoInputs {
+			sub = "No supported files"
+		}
 		if c.Analysis == "incomplete" && c.Read == "complete" {
 			tag = "incomplete"
 		}
@@ -366,14 +399,27 @@ func (m *screen) listRow(index, part, width int, active bool) string {
 	if part == 1 {
 		sub = report.Text(sub)
 		size := width - 2
-		if ansi.StringWidth(sub) > size {
-			sub = ansi.TruncateLeft(sub, ansi.StringWidth(sub)-size+1, "…")
+		// In a narrow split the first line belongs to the repository.
+		// Keep the rule on line two alongside the end of the source path.
+		if !m.ledger && width < 42 && m.group != "rule" {
+			rule := report.Text(m.rows[index].Rule)
+			room := size - ansi.StringWidth(rule) - 1
+			if room > 3 {
+				sub = pad(pathSuffix(sub, room), room) + " " + rule
+			}
 		}
-		return m.paint("  "+pad(sub, size), muted, bg, false)
+		return m.paint("  "+pad(pathSuffix(sub, size), size), muted, bg, false)
 	}
 	return m.paint(cursor, teal, bg, true) +
 		m.paint(pad(strings.ToUpper(report.Text(tag)), tagWidth), shade(tag), bg, true) +
 		m.paint(pad(report.Text(title), width-tagWidth-2), fg, bg, active)
+}
+
+func pathSuffix(sub string, size int) string {
+	if ansi.StringWidth(sub) > size {
+		sub = ansi.TruncateLeft(sub, ansi.StringWidth(sub)-size+1, "…")
+	}
+	return sub
 }
 
 func pad(s string, w int) string {
@@ -386,7 +432,7 @@ func (m *screen) footer(w int) []string {
 	var a, b, status string
 	switch {
 	case m.prompt != "":
-		title, hint := " "+m.prompt+" ", "repo, path, rule, subject or fingerprint"
+		title, hint := " "+m.prompt+" ", "repo, path, rule, subject or fingerprint prefix (8+)"
 		if m.prompt == "Export" {
 			hint = "new file · .json .md .html .yaml .csv .tsv .txt .sarif"
 			info := fmt.Sprintf("Rows %d · full coverage", len(m.rows))
@@ -395,7 +441,11 @@ func (m *screen) footer(w int) []string {
 		}
 		a = m.paint(title, ink, teal, true) + m.text(" ")
 		if m.input == "" {
-			a += m.label("▏", white) + m.text(hint)
+			if m.prompt == "Export" && m.notice != "" {
+				a += m.label(m.notice, coral)
+			} else {
+				a += m.label("▏", white) + m.text(hint)
+			}
 		} else {
 			extra := ansi.StringWidth(a) + ansi.StringWidth(m.input) - w + 2
 			input := m.input
@@ -433,7 +483,7 @@ func (m *screen) footer(w int) []string {
 		if m.ready {
 			gate := "gating only"
 			if m.gating {
-				gate = "all statuses"
+				gate = "show all"
 			}
 			b = m.keys("/", "filter", "s", "severity", "f", gate, "r", "by repo", "g", "by rule", "e", "export")
 		} else {

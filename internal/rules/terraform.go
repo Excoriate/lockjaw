@@ -109,7 +109,7 @@ func (j *judgment) directories() bool {
 			j.selected = append(j.selected, Selection{Publisher: publisher(l.Name), Source: l.Name, Version: l.Value, Path: l.Path, Line: l.Line})
 		}
 		sites := byDir[dir]
-		root := d.Unit || d.Backend || len(sites) > 0
+		root := d.Unit || d.Backend || d.ProviderConfig || d.RootHint || len(sites) > 0
 		roots = roots || root
 		example := examplePath(dir)
 		for _, s := range sites {
@@ -169,6 +169,18 @@ func (s site) describeLock(x map[string]string, d *extract.Directory, protected 
 	}
 }
 
+func describeRoot(x map[string]string, d *extract.Directory, s site) {
+	if d.Backend || d.Unit || s.command != "" {
+		return
+	}
+	switch {
+	case d.ProviderConfig:
+		x["root_basis"] = "provider block (inferred)"
+	case d.RootHint:
+		x["root_basis"] = "variable or state filename (inferred)"
+	}
+}
+
 func (j *judgment) provider(d *extract.Directory, p extract.Provider, s site, root, example, ignored bool) {
 	class := extract.Classify(p.Constraint)
 	protected := locked(d, p, s.staged)
@@ -188,6 +200,7 @@ func (j *judgment) provider(d *extract.Directory, p extract.Provider, s site, ro
 	if root {
 		id = "PROV-001"
 		x["scope"] = "root"
+		describeRoot(x, d, s)
 	}
 	if example {
 		x["scope"] = "example"
@@ -219,7 +232,9 @@ func (j *judgment) root(dir string, d *extract.Directory, sites []site, example 
 		if example {
 			level = "LOW"
 		}
-		j.add("PROV-002", level, d.At, dir, "provider lock absent from "+dir, sites[0].exposure())
+		x := sites[0].exposure()
+		describeRoot(x, d, sites[0])
+		j.add("PROV-002", level, d.At, dir, "provider lock absent from "+dir, x)
 	}
 	if d.Unit && !d.Lock {
 		level := "MEDIUM"

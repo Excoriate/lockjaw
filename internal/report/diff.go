@@ -59,7 +59,7 @@ func observed(r model.Report) (map[readAt]bool, map[string]bool) {
 		if c.Target == "" || !complete[c.Target] || c.Repo.ID == "" {
 			continue
 		}
-		if c.Read != "complete" || c.Analysis != "complete" || len(c.Gaps) > 0 || len(c.Missing) > 0 {
+		if c.NoInputs || c.Read != "complete" || c.Analysis != "complete" || len(c.Gaps) > 0 || len(c.Missing) > 0 {
 			continue
 		}
 		reads[readAt{c.Repo.Key(), c.Target}] = true
@@ -195,6 +195,16 @@ func Diff(before, after model.Report, jsonOutput bool) ([]byte, int, error) {
 	if before.Options.CompromiseWindow != after.Options.CompromiseWindow {
 		return nil, 2, errors.New("diff requires the same --compromise-window in both scans")
 	}
+	// A threshold or scope change can make unchanged code pass. Compare
+	// effective settings so older reports with an implicit all scope work.
+	a, b := before.Options, after.Options
+	a.GateScope, b.GateScope = cmp.Or(a.GateScope, "all"), cmp.Or(b.GateScope, "all")
+	if a.AcceptanceDigest != b.AcceptanceDigest {
+		return nil, 2, errors.New("diff requires matching gates. Rescan both revisions with the same baseline and trusted suppressions")
+	}
+	if a != b {
+		return nil, 2, fmt.Errorf("diff requires matching gates. Rescan with the same settings. Before %s. After %s", gateSettings(a), gateSettings(b))
+	}
 	d := diffResult{Schema: "lockjaw/diff/v1", Before: before.Summary, After: after.Summary,
 		Counts: map[string]int{"new": 0, "changed": 0, "fixed": 0, "unchanged": 0, "unverified": 0}}
 	d.compareFindings(before, after)
@@ -203,6 +213,11 @@ func Diff(before, after model.Report, jsonOutput bool) ([]byte, int, error) {
 		return append(data, '\n'), d.ExitCode, err
 	}
 	return []byte(d.text()), d.ExitCode, nil
+}
+
+func gateSettings(o model.Options) string {
+	return fmt.Sprintf("--fail-on %s --gate-scope %s --preview=%t --allow-partial=%t --trust-repo-suppressions=%t --require-inputs=%t",
+		Text(o.FailOn), Text(o.GateScope), o.Preview, o.AllowPartial, o.TrustRepoSuppressions, o.RequireInputs)
 }
 
 func (d diffResult) text() string {

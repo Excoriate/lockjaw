@@ -20,6 +20,7 @@ type file struct {
 }
 
 type tree struct {
+	rootHints model.RootHints
 	commit    string
 	files     []file
 	links     []string
@@ -106,6 +107,7 @@ func (c *Client) Read(ctx context.Context, candidate model.Candidate, ref string
 		err = errors.New("unsupported platform")
 	}
 	s.Commit = t.commit
+	s.RootHints = t.rootHints
 	if err != nil {
 		s.Reason = err.Error()
 		return s

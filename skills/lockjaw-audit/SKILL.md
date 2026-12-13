@@ -61,7 +61,9 @@ even for status 0. Existing environment settings may affect the decision.
 1. Confirm schema `lockjaw/report/v1` and compare the exit code with
    `summary.exit_code` when a report was delivered. A mismatch needs investigation.
 2. Report scope, revision basis, discovered and skipped counts, partial reads,
-   failures and analysis gaps before describing the gate.
+   failures and analysis gaps before describing the gate. If a checkout has
+   `no_inputs`, confirm its path. Use `--require-inputs` in CI when every
+   checked repository must contain supported files.
 3. For each priority finding, give the rule, file and line, affected job or
    directory, evidence and recommended change. Run `lockjaw explain RULE`
    with a rule ID from the catalog when the recommendation needs context.

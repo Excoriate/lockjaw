@@ -17,6 +17,8 @@ func TestAzureResourceConsumption(t *testing.T) {
 		{"unused", "refs/heads/main", "- bash: echo hello", "MEDIUM", 0},
 		{"unused tag", "refs/tags/v1", "- checkout: self", "LOW", 0},
 		{"checkout", "refs/heads/main", "- checkout: source", "HIGH", 1},
+		{"checkout short version", "v1.2.0", "- checkout: source", "HIGH", 1},
+		{"unused short version", "v1.2.0", "- checkout: self", "MEDIUM", 0},
 		{"checkout tag", "refs/tags/v1", "- checkout: source", "MEDIUM", 1},
 		{"template", "refs/heads/main", "- template: noop.yml@source", "MEDIUM", 1},
 		{"checkout and template", "refs/heads/main", "- template: noop.yml@source\n- checkout: source", "HIGH", 2},

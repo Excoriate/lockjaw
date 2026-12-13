@@ -16,6 +16,9 @@ inputs:
   gate-scope:
     description: Gate all, terraform or hygiene findings. Coverage always includes all inputs.
     default: all
+  require-inputs:
+    description: Fail with incomplete coverage if any read repository has no supported files.
+    default: 'true'
   format:
     description: Report format (sarif, json, yaml, csv, tsv, md, html, compact or table).
     default: sarif
@@ -91,6 +94,7 @@ runs:
         TARGETS: ${{ inputs.targets }}
         FAIL_ON: ${{ inputs.fail-on }}
         GATE_SCOPE: ${{ inputs.gate-scope }}
+        REQUIRE_INPUTS: ${{ inputs.require-inputs }}
         FORMAT: ${{ inputs.format }}
         BASELINE: ${{ inputs.baseline }}
         OUTPUT: ${{ inputs.output }}
@@ -116,8 +120,12 @@ runs:
           echo "Choose a report format such as sarif or json." >&2
           exit 2
         fi
+        if [[ "$REQUIRE_INPUTS" != true && "$REQUIRE_INPUTS" != false ]]; then
+          echo "Set require-inputs to true or false." >&2
+          exit 2
+        fi
         report="$WORK/report.$FORMAT"
-        args=(scan --quiet --no-cache --no-tui --allow-partial=false --fail-on="$FAIL_ON" --gate-scope="$GATE_SCOPE" --format="$FORMAT" -o "$report")
+        args=(scan --quiet --no-cache --no-tui --allow-partial=false --require-inputs="$REQUIRE_INPUTS" --fail-on="$FAIL_ON" --gate-scope="$GATE_SCOPE" --format="$FORMAT" -o "$report")
         if [[ -n "$BASELINE" ]]; then args+=(--baseline="$BASELINE"); fi
         args+=(--)
         while IFS= read -r target; do

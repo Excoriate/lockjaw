@@ -223,7 +223,7 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
         <tr><td><b>{{template "source" (link .Repo.Label ($.Links.Repository .Repo))}}</b>{{with .Commit}}<small><code>{{text .}}</code></small>{{end}}</td>
           <td><span class="{{if eq .Read "complete"}}ok{{else if ne .Read "skipped"}}issue{{end}}">{{text .Read}}</span></td>
           <td><span class="{{if eq .Analysis "incomplete"}}issue{{end}}">{{text .Analysis}}</span></td>
-          <td>{{text .Reason}}{{with .Recovered}}Recovered via {{text .}}{{end}}
+          <td>{{if .NoInputs}}No supported files. Check the target.{{end}}{{text .Reason}}{{with .Recovered}}Recovered via {{text .}}{{end}}
             {{range .Missing}}<div>Missing <code>{{template "source" (link . ($.Links.Location $row.Repo . 0))}}</code></div>{{end}}
             {{range .Gaps}}<div><code>{{template "source" (link (where .Path .Line) ($.Links.Location $row.Repo .Path .Line))}}</code> {{text .Kind}} · {{text .Reason}}</div>{{end}}
           </td>
