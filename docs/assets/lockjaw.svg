@@ -18,16 +18,20 @@
   <path d="M167 178H80l16-19h15l9 9 10-10 10 10 10-10h17z" fill="#58dfcd"/>
   <g font-family="ui-monospace, Menlo, 'DejaVu Sans Mono', monospace">
     <text x="231" y="168" font-size="68" letter-spacing="-4" font-weight="bold" fill="#f3f7f8">lockjaw</text>
-    <text x="235" y="203" font-size="17" letter-spacing="2.6" font-weight="bold" fill="#a2c2cb">TERRAFORM AUDIT</text>
-    <rect x="537" y="32" width="707" height="240" rx="12" fill="#0b151e" stroke="#304958" stroke-width="2"/>
-    <text x="570" y="84" font-size="25" fill="#eef5f7"><tspan fill="#58dfcd">$ </tspan>lockjaw scan examples/harbor</text>
-    <path d="M570 108H1210" stroke="#324854" stroke-width="1.5"/>
-    <text x="570" y="149" font-size="21" fill="#c6d6de"><tspan fill="#ff907e" font-weight="bold">HIGH</tspan>    harbor · .github/workflows/plan.yml:12</text>
-    <text x="570" y="184" font-size="21" fill="#f0f5f7"><tspan fill="#ffbf60">LJ-PROV-006</tspan>  Upgrade during init</text>
-    <text x="570" y="239" font-size="19" fill="#a2b9c5">Gate high  ·  <tspan fill="#ff907e">6 gating</tspan>  ·  exit 1</text>
-    <path d="M1015 233h104" stroke="#ff907e" stroke-width="9"/>
-    <path d="M1122 233h33" stroke="#ffbf60" stroke-width="9"/>
-    <path d="M1158 233h33" stroke="#58dfcd" stroke-width="9"/>
-    <path d="M1194 233h16" stroke="#98b9e8" stroke-width="9"/>
+    <text x="235" y="203" font-size="16" letter-spacing="1.25" font-weight="bold" fill="#a2c2cb">TERRAFORM PINNING AUDIT</text>
+    <rect x="525" y="24" width="723" height="256" rx="14" fill="#0b151e" stroke="#304958" stroke-width="2"/>
+    <text x="559" y="73" font-size="25" fill="#eef5f7"><tspan fill="#58dfcd">$ </tspan>lockjaw scan examples/harbor</text>
+    <path d="M559 96H1214" stroke="#324854" stroke-width="1.5"/>
+    <rect x="559" y="116" width="74" height="30" rx="4" fill="#ff907e"/>
+    <text x="596" y="138" text-anchor="middle" font-size="20" font-weight="bold" fill="#0b151e">HIGH</text>
+    <text x="651" y="139" font-size="23" font-weight="bold" fill="#f3f7f8">Upgrade during init</text>
+    <text x="1214" y="138" text-anchor="end" font-size="21" fill="#ffbf60">LJ-PROV-006</text>
+    <text x="559" y="178" font-size="21" fill="#c6d6de">.github/workflows/plan.yml:12</text>
+    <text x="559" y="208" font-size="21" fill="#58dfcd">terraform init -upgrade</text>
+    <text x="559" y="252" font-size="19" fill="#a2b9c5">11 findings · <tspan fill="#ff907e">6 gating</tspan> · exit 1</text>
+    <path d="M1012 245h108" stroke="#ff907e" stroke-width="9"/>
+    <path d="M1123 245h36" stroke="#ffbf60" stroke-width="9"/>
+    <path d="M1162 245h36" stroke="#58dfcd" stroke-width="9"/>
+    <path d="M1201 245h18" stroke="#98b9e8" stroke-width="9"/>
   </g>
 </svg>

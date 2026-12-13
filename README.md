@@ -8,18 +8,24 @@ Lockjaw traces version constraints, provider locks, shared workflows and contain
 images back to the jobs that use them. Platform teams can check a working tree
 offline or audit repositories across GitHub and Azure DevOps from one terminal.
 
-**Source preview** · [First scan](docs/guides/getting-started.md) · [Examples](examples/README.md) · [GitHub Action](docs/guides/github-action.md) · [Agent skills](docs/guides/agents.md) · [MIT](LICENSE)
+**CLI preview** · [Install](#install) · [First scan](docs/guides/getting-started.md) · [GitHub Marketplace](https://github.com/marketplace/actions/lockjaw-terraform-pin-audit) · [Examples](examples/README.md) · [Agent skills](docs/guides/agents.md) · [MIT](LICENSE)
+
+On macOS or Linux, start in your Terraform checkout. For Windows, see the
+[verified downloads](docs/guides/getting-started.md#verify-a-prebuilt-preview).
 
 ```sh
+brew install Excoriate/tap/lockjaw
 lockjaw scan .
 ```
 
-![Lockjaw opens an upgrade finding, searches provider rules, checks coverage and exports an HTML report.](docs/assets/harbor.gif)
+![Lockjaw opens an upgrade finding in Harbor, resizes the panes, filters to one rule, checks coverage and saves an HTML report.](docs/assets/harbor.gif)
 
-In this example, a workflow runs `terraform init -upgrade`. Select the finding to
-see which directory it touches, where the version came from and what to change.
-Press **c** to see what Lockjaw could read. The gate stays visible even when
-you filter the list down to one finding.
+To reproduce the recording from a Lockjaw checkout, run
+`lockjaw scan examples/harbor`. [Harbor’s workflow](examples/harbor/.github/workflows/plan.yml#L12)
+runs `terraform init -upgrade` in `infra/network`. Press **Enter** for
+details and **Esc** to return. Type `/LJ-PROV-006` and press **Enter**
+to isolate one finding. The gate still counts all six HIGH findings.
+Press **c** to check coverage or **e** to export the selection.
 
 ## Why Lockjaw exists
 
@@ -38,19 +44,20 @@ drawing conclusions about impact. [Walk through an incident review](docs/guides/
 
 ## Install
 
-Choose one of the source installs below or [verify a prebuilt preview](docs/guides/getting-started.md#verify-a-prebuilt-preview). Homebrew supplies the build
-toolchain. The other two need Go 1.27 or newer.
+The Homebrew command above builds the preview on macOS and Linux.
+For macOS, Linux or Windows you can also [verify a prebuilt preview](docs/guides/getting-started.md#verify-a-prebuilt-preview).
+The two source installs below require Go 1.27 or newer.
+
+**Go**
 
 ```sh
-brew install Excoriate/tap/lockjaw
+go install github.com/Excoriate/lockjaw/cmd/lockjaw@eb7feff9f8e6417c3a92ee4caa8848565ea00594
 ```
 
-```sh
-go install github.com/Excoriate/lockjaw/cmd/lockjaw@3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
-```
+**curl**
 
 ```sh
-export LOCKJAW_REF=3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
+export LOCKJAW_REF=eb7feff9f8e6417c3a92ee4caa8848565ea00594
 curl -fsSL "https://raw.githubusercontent.com/Excoriate/lockjaw/$LOCKJAW_REF/install.sh" -o install-lockjaw.sh
 sh install-lockjaw.sh
 ```
@@ -87,8 +94,9 @@ Choose a new path for each report. `-o audit.md` selects Markdown and
 replace a report you no longer need.
 
 In the terminal, press **←** or **→** to resize the list, **Tab** to expand it
-and **Enter** for details. Press **o** for the file at the scanned revision
-or **Shift+O** for the repository. Press **?** for all shortcuts.
+and **Enter** for details. Press **?** for all shortcuts. On GitHub.com and
+dev.azure.com results, **o** opens the file at the scanned commit and
+**Shift+O** opens the repository.
 
 For an incident review, start with `--scope terraform`. Use `--scope hygiene`
 to review other pipeline references and application images separately.
@@ -119,21 +127,24 @@ Use `--no-cache` to avoid saving those inputs.
 
 ## Use it with your team
 
-**GitHub Actions.** The [composite action](docs/guides/github-action.md)
-scans a checkout, enforces the gate and leaves a report on the runner.
-It fails on an empty checkout. Use `lockjaw scan . --require-inputs` to
-check the same condition locally.
-The guide includes a workflow pinned to a full commit and shows how to
-read its outputs when the gate fails. Add this step after checkout on an
-Ubuntu runner with `contents: read` permission.
+**GitHub Actions.** [Lockjaw Terraform Pin Audit](https://github.com/marketplace/actions/lockjaw-terraform-pin-audit)
+is available on GitHub Marketplace as a [prerelease](https://github.com/Excoriate/lockjaw/releases).
+Add this step after checkout on an Ubuntu runner with `contents: read`
+permission. The [workflow guide](docs/guides/github-action.md) shows how
+to read the report even when the gate fails.
 
 ```yaml
-- uses: Excoriate/lockjaw@3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
+- uses: Excoriate/lockjaw@eb7feff9f8e6417c3a92ee4caa8848565ea00594
   with:
     targets: .
     fail-on: high
     format: json
 ```
+
+The Action rejects an empty checkout. Use `lockjaw scan . --require-inputs`
+to check the same condition locally. An offline check of a step pinned to a
+full SHA covers its declaration and supported inputs. Run `lockjaw explain
+pin-only` for details.
 
 [See Lockjaw audit its own checkout](https://github.com/Excoriate/lockjaw/actions/workflows/action.yml).
 The test checks the report even when our deliberately incomplete example
@@ -175,7 +186,8 @@ code. It cannot establish which bytes ran in a historical build.
 ## Work on Lockjaw
 
 Run `just demo` to explore Harbor with the gate disabled, `just record` to
-rebuild the recording, or `just verify` for the local test and verification suites. Start with the
+rebuild the recording, or `just verify` for the local tests and
+[formal checks](verification/README.md). Start with the
 [development guide](docs/guides/local-development.md). Read the
 [contribution guide](CONTRIBUTING.md) before proposing a rule and use
 [private reporting](SECURITY.md) for security issues.

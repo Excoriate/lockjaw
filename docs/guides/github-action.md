@@ -1,5 +1,11 @@
 # Audit a pull request with Lockjaw
 
+[Lockjaw Terraform Pin Audit](https://github.com/marketplace/actions/lockjaw-terraform-pin-audit)
+is available on GitHub Marketplace. Use the full commit in this guide.
+It includes the offline pin check. The original `v0.1.0-action.1` prerelease
+returns exit 4 when it sees the pinned steps in its own workflow.
+The standalone CLI remains a preview.
+
 Save this as `.github/workflows/lockjaw.yml` in the repository you want to scan.
 The checkout supplies the files under review. The second step builds Lockjaw
 from a pinned revision, checks those files and fails the job on HIGH findings
@@ -19,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Excoriate/lockjaw@3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
+      - uses: Excoriate/lockjaw@eb7feff9f8e6417c3a92ee4caa8848565ea00594
         id: scan
         with:
           format: json
@@ -27,11 +33,17 @@ jobs:
         if: always() && steps.scan.outputs.published == 'true'
         env:
           REPORT: ${{ steps.scan.outputs.path }}
-        run: jq '.summary | {by_severity, coverage_complete, exit_code}' "$REPORT"
+        run: |
+          jq '.summary + {pin_only: ([.dependencies[] | select(.status == "pin-only")] | length)}' "$REPORT"
 ```
 
 The example needs no repository secrets. Setup downloads Go and the
 dependencies listed in the Action’s module. The local scan runs offline.
+For a step pinned to a full commit SHA, Lockjaw checks the declaration and
+supported inputs. It records `pin-only` in `dependencies[].status`. It does
+not fetch the Action or verify that the commit exists. Mutable references
+and external reusable workflows still leave a coverage gap offline.
+
 To test the gate in a disposable branch, add a file named
 `.terraform-version` containing `latest`. Expect a HIGH finding and exit 1.
 
@@ -43,7 +55,7 @@ on a trusted branch, replace the scan step with the following example.
 Replace the target names with your own and keep only the credentials you need.
 
 ```yaml
-- uses: Excoriate/lockjaw@3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
+- uses: Excoriate/lockjaw@eb7feff9f8e6417c3a92ee4caa8848565ea00594
   id: scan
   with:
     targets: |
@@ -79,6 +91,7 @@ of a trusted workflow. A local scan can’t resolve remote templates.
 
 ## Keep the result and the gate
 
+In a SARIF report, `properties.lockjaw.pinOnly` counts steps checked by declaration alone.
 The Action writes one report on the runner. It never uploads it. Use
 `steps.scan.outputs.path` only when `steps.scan.outputs.published` is
 `'true'`. That flag means this run wrote a fresh report. A failed gate
@@ -97,22 +110,24 @@ before retaining it. It can identify private repositories and file paths.
 ## What the repository tests
 
 [The Action contract](../../.github/workflows/action.yml) runs the composite
-Action directly from the checkout on Linux. It checks four outcomes.
+Action directly from the checkout on Linux. It checks five outcomes.
 
 | Scan | Expected result |
 | --- | --- |
 | Empty checkout with `fail-on: none` | Failed step, exit 4 and a `no-inputs` gap |
+| Only the workflow above | Success, two `pin-only` steps, no findings, exit 0 |
 | `examples/pinned` | Success, no findings, exit 0 |
 | `examples/harbor` | Failed step, six HIGH findings, exit 1 and a new file under the runner’s temporary directory |
 | Lockjaw’s entire checkout | Failed step, exit 4, a parse gap for the deliberately unfinished Terraform file and the loose Harbor version |
 
-Only the two expected failures use `continue-on-error`. The next step checks
+Only the three expected failures use `continue-on-error`. The next step checks
 the original outcome, output values and report. An unexpected success also
 fails this test. Keep that test pattern out of your deployment gate.
 
 The [public installation workflow](../../.github/workflows/install.yml) calls
-the pinned Action without checking out Lockjaw. It creates a separate project
-with a floating version and verifies that the Action reports the caller’s file.
+the pinned Action without checking out Lockjaw. It copies the first workflow
+above into a separate project. The job checks both pins, adds a floating
+version and verifies that the Action reports the caller’s file.
 
 ## Troubleshooting
 

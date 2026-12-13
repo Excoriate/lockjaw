@@ -46,9 +46,10 @@ def record(work):
                     raise RuntimeError("The findings view did not open")
                 frames.append([0, "o", first])
                 for at, key in [
-                    (2, "\r"), (5.5, "\x1b"), (6, "/"), (6.4, "prov"), (7, "\r"),
-                    (8, "g"), (10, "c"), (12, "c"), (12.7, "e"),
-                    (13.3, "review.html"), (14, "\r"),
+                    (2.5, "\r"), (5.5, "\x1b"), (6, "]"), (6.4, "]"),
+                    (7.5, "/"), (8, "LJ-PROV-006"), (9, "\r"),
+                    (11, "c"), (13, "c"), (14, "e"),
+                    (15, "review.html"), (16, "\r"),
                 ]:
                     os.write(master, key.encode())
                     frames.append([at, "o", drain(master, 0.4)])
@@ -62,7 +63,13 @@ def record(work):
         os.close(master)
         os.close(slave)
     recording = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in frames)
-    if "/Users/" in recording or "/home/" in recording or str(ROOT) in recording:
+    # Hide the temporary name without shifting the terminal's cursor positions.
+    scratch = str(work.resolve())
+    display = "/workspaces/terraform-demo" if scratch.startswith("/private/") else "/workspaces/devops"
+    if len(display) != len(scratch):
+        raise RuntimeError("The demo needs a fixed-width display path")
+    recording = recording.replace(scratch, display)
+    if any(path in recording for path in ("/Users/", "/home/", "/tmp/", str(ROOT))):
         raise RuntimeError("A local path entered the recording")
     return recording
 

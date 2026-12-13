@@ -83,9 +83,32 @@ jobs:
     steps:
       - name: Create an independent caller
         run: |
-          mkdir consumer
-          echo latest > consumer/.terraform-version
-      - uses: Excoriate/lockjaw@3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
+          mkdir -p consumer/.github/workflows
+          curl -fsSL --proto '=https' --proto-redir '=https' \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/docs/guides/github-action.md" \
+            -o "$RUNNER_TEMP/guide.md"
+          awk '/^```yaml$/ { emit=1; next } emit && /^```/ { exit } emit' "$RUNNER_TEMP/guide.md" > consumer/.github/workflows/lockjaw.yml
+      - uses: Excoriate/lockjaw@eb7feff9f8e6417c3a92ee4caa8848565ea00594
+        id: guide
+        with:
+          targets: consumer
+          format: json
+      - name: Require the guide to pass with no findings
+        env:
+          REPORT: ${{ steps.guide.outputs.path }}
+          CODE: ${{ steps.guide.outputs.exit-code }}
+          REVISION: eb7feff9f8e6417c3a92ee4caa8848565ea00594
+        run: |
+          test "$CODE" = 0
+          jq -e --arg revision "$REVISION" '
+            .summary.coverage_complete and .summary.exit_code == 0 and (.findings | length == 0) and
+            (.dependencies | map(.source) | sort == ["Excoriate/lockjaw", "actions/checkout"]) and
+            any(.dependencies[]; .source == "Excoriate/lockjaw" and .ref == $revision) and
+            all(.dependencies[]; .status == "pin-only" and .commit == null)
+          ' "$REPORT"
+      - name: Add an unpinned version in the caller
+        run: echo latest > consumer/.terraform-version
+      - uses: Excoriate/lockjaw@eb7feff9f8e6417c3a92ee4caa8848565ea00594
         id: audit
         with:
           targets: consumer

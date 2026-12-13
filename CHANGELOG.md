@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## v0.1.0-action.2 · 2026-12-13
+
+- Let a pull request check its own workflow offline. A step pinned to a full
+  commit SHA is marked `pin-only`. Its implementation remains unverified.
+- Show offline pin counts in terminal, brief, HTML and SARIF reports.
+  Explain what a matching declaration can prove in `consumers`.
+- Verify that paging, hidden findings and missing inputs cannot turn
+  insufficient caller evidence into a match or a confirmed fix.
+- Check the source revision of every preview binary and run the downloaded
+  CLI on Linux, macOS and Windows for AMD64 and ARM64.
+
+## [v0.1.0-action.1](https://github.com/Excoriate/lockjaw/releases/tag/v0.1.0-action.1) · 2026-12-13
+
+The first [GitHub Marketplace Action](https://github.com/marketplace/actions/lockjaw-terraform-pin-audit)
+is a prerelease. It checks a pull request with read access to the checkout.
+The CLI is available as a preview through Homebrew, Go and the shell installer.
+
+### Included in the preview
 
 - Refuse comparisons across different gates, baselines or trusted exceptions. Keep repositories without
   supported files out of verified fixes.

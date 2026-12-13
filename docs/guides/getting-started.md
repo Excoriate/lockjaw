@@ -19,19 +19,29 @@ eleven findings in total. The demo turns the gate off. Running
 
 ## Choose a revision
 
-Homebrew builds a specific source archive and checks its SHA-256. A direct
-Go install accepts the reviewed commit. The installer requires a pin.
-For either command, set `LOCKJAW_REF` to its full lowercase commit SHA and run
-`sh install-lockjaw.sh`. You can also use
-`go install "github.com/Excoriate/lockjaw/cmd/lockjaw@$LOCKJAW_REF"`.
-Set `LOCKJAW_BIN_DIR` to an absolute path for a separate installation.
+The [install commands](../../README.md#install) use the same source revision
+as the [Action example](github-action.md). Homebrew checks the source archive’s
+SHA-256. The Homebrew, Go and curl preview versions end in `eb7feff9f8e6`.
+Check the revision with `lockjaw version --format json`. Go can display a
+longer version because it includes the nearest earlier tag and timestamp.
+
+To review a different commit, set `LOCKJAW_REF` to its full lowercase SHA
+and choose one installer.
+
+- **Go** runs `go install "github.com/Excoriate/lockjaw/cmd/lockjaw@$LOCKJAW_REF"`.
+- **curl** downloads `install.sh` from that revision. Export `LOCKJAW_REF`
+  before running `sh install-lockjaw.sh`. Set `LOCKJAW_BIN_DIR` to an
+  absolute path to choose a different installation directory.
+
 The script replaces a regular file named `lockjaw` there after the build succeeds.
 
 ## Verify a prebuilt preview
 
 For a CLI without a local Go build, open a successful manual
 [Public installs run](https://github.com/Excoriate/lockjaw/actions/workflows/install.yml).
-Check the full source commit before downloading its `lockjaw-preview` artifact.
+Choose a run with all six **Run preview** jobs passing. Each job runs the
+downloaded binary on its target platform and checks a known finding.
+Check the full source commit before downloading the `lockjaw-preview` artifact.
 GitHub requires sign-in for these short-lived downloads. For example, on
 Apple silicon, set `RUN` to the run ID after `/actions/runs/` in the URL.
 Set `SHA` to the full commit hash you reviewed. Use an empty directory.
@@ -268,6 +278,11 @@ a known caller can leave a template gap. Scan it with its consuming projects.
 
 ## Verify callers before a rollout
 
+Record the starting report with the same Lockjaw build and policy you plan
+to use for the follow-up. Compare the expected repository list with coverage.
+A skipped fork can still be part of a rollout. Review findings below the
+gate too. A HIGH threshold leaves MEDIUM findings out of `--gating`.
+
 ```sh
 lockjaw consumers review.json --of org/team/shared
 lockjaw consumers review.json --of org/team/shared --expect-ref refs/tags/v1.2.0 \
@@ -281,6 +296,16 @@ alias alone does not establish a caller. The line can point at the resource
 declaration. No entry establishes that the job ran. A lock status of `tracked`
 means a file exists somewhere in the remote repository. Check the job directory
 and staging before relying on it. Local files can establish only `present`.
+
+A working tree can show that a GitHub Action step declares a full commit SHA.
+Lockjaw records `pin-only` for that step. It checks the declaration and
+supported inputs without fetching the Action. A local scan can therefore
+pass while `consumers --expect-ref` still returns `unknown` and exit 4.
+Use a remote scan to check the implementation.
+`lockjaw explain pin-only` describes this distinction. In a consumer report,
+`pin_only` counts the selected source’s unresolved references checked by
+declaration. `coverage.pin_only` counts those steps across the whole scan.
+Both counts cover every page.
 
 Use the full source name across organizations. Remote caller names ignore
 case. Supply all three components of `org/project/repo` for Azure. The
@@ -423,7 +448,8 @@ cache does not freeze remote permissions or prior findings.
 
 ## Check an installation after an update
 
-Run `lockjaw version` and compare the suffix to the reviewed revision.
-To
-install the revision you reviewed, use its full commit SHA as described
-in [Choose a revision](#choose-a-revision).
+Run `lockjaw version --format json`. If `commit` is present and differs
+from `unknown`, compare it with the full SHA you reviewed. If it says
+`unknown`, check `version` against the tag and verify the revision you
+passed to the [installer](#choose-a-revision). The version string alone
+cannot prove which commit you installed.

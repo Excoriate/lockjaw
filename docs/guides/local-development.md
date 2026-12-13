@@ -52,8 +52,10 @@ that decision intact.
 
 On a Unix terminal with Python 3.11+ and asciinema agg 1.9 available, run
 `just record`. It builds the CLI, drives the sample in a temporary directory
-and saves a cast in `bin` and a GIF in `docs/assets`. Check the first and last
-frames, the output path and the absence of private data before committing.
+and saves a cast in `bin` and a GIF in `docs/assets`. The recorder substitutes
+a display path of the same width for the temporary directory. Check the
+pane resize, the single filtered row, coverage and the saved HTML filename
+before committing.
 
 ## Maintainer instructions
 
