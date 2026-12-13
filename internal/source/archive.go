@@ -219,6 +219,11 @@ func (a *archive) tar(ctx context.Context, b []byte, commit string) error {
 			}
 			continue
 		}
+		// The stream budget includes tar headers and padding. Preserve its
+		// extra byte for detecting overflow before reading a member.
+		if h.Size >= stream.N {
+			return errSize
+		}
 		if err := a.member(name, h.Size, h.Typeflag == tar.TypeReg, tr); err != nil {
 			return err
 		}

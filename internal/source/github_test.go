@@ -246,6 +246,7 @@ func TestGitHubTruncationRecovery(t *testing.T) {
 		{"traversal", tgz(t, map[string]string{"../bad": "no", "a.tf": "a"}), "corrupt"},
 		{"truncated checksum", valid[:len(valid)-1], "corrupt"},
 		{"compressed limit", make([]byte, 1<<20+1), "exceeds"},
+		{"first member exceeds stream budget", tgz(t, map[string]string{"other": strings.Repeat("x", 1<<20)}), "exceeds"},
 		{"expanded limit", tgz(t, map[string]string{"a.tf": "a", "other": strings.Repeat("x", 1<<20)}), "exceeds"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
