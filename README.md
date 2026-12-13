@@ -46,11 +46,11 @@ brew install Excoriate/tap/lockjaw
 ```
 
 ```sh
-go install github.com/Excoriate/lockjaw/cmd/lockjaw@ea95fe98dccfa224249fd71a4b3a2086dc210d9d
+go install github.com/Excoriate/lockjaw/cmd/lockjaw@3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
 ```
 
 ```sh
-export LOCKJAW_REF=ea95fe98dccfa224249fd71a4b3a2086dc210d9d
+export LOCKJAW_REF=3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
 curl -fsSL "https://raw.githubusercontent.com/Excoriate/lockjaw/$LOCKJAW_REF/install.sh" -o install-lockjaw.sh
 sh install-lockjaw.sh
 ```
@@ -128,7 +128,7 @@ read its outputs when the gate fails. Add this step after checkout on an
 Ubuntu runner with `contents: read` permission.
 
 ```yaml
-- uses: Excoriate/lockjaw@ea95fe98dccfa224249fd71a4b3a2086dc210d9d
+- uses: Excoriate/lockjaw@3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
   with:
     targets: .
     fail-on: high

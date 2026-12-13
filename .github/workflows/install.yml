@@ -85,7 +85,7 @@ jobs:
         run: |
           mkdir consumer
           echo latest > consumer/.terraform-version
-      - uses: Excoriate/lockjaw@ea95fe98dccfa224249fd71a4b3a2086dc210d9d
+      - uses: Excoriate/lockjaw@3ba0b3c40ed276ddb81086f7fac56bd5bbd654d7
         id: audit
         with:
           targets: consumer
