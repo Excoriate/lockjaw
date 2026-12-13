@@ -232,24 +232,53 @@ declaration. No entry establishes that the job ran. A lock status of `tracked`
 means a file exists somewhere in the remote repository. Check the job directory
 and staging before relying on it. Local files can establish only `present`.
 
-Use the full source name across organizations. Names match without regard to
-case. Refs must match exactly. An empty ref in `repositories_by_ref` indicates
-a default. A caller can use multiple refs. An expected roster uses exact,
-fully qualified names. With an expectation, missing callers, empty results,
-unresolved references, skipped repositories or incomplete coverage return 4.
-A mismatch returns 1 when evidence is complete. A match preserves the scan
-exit. Page with `--limit` and `--offset`. The check always uses every page.
-Without an independent roster, invisible callers can still go undetected.
+Use the full source name across organizations. Remote caller names ignore
+case. Supply all three components of `org/project/repo` for Azure. The
+`ado:` prefix is optional. For GitHub use `gh:owner/repo`. You can omit
+`gh:` when the scan has no Azure repositories. Use the exact absolute path
+for a local caller. Check every caller against a roster from
+a trusted source. A token can hide repositories from discovery.
+
+Refs are case-sensitive. Use `refs/tags/v1.2.0` to require a declared tag.
+Keep the `refs/` prefix when specifying `heads/` or `tags/`.
+A short expectation such as `v1.2.0` accepts a tag or branch with that name.
+`refs/heads/main` accepts an explicit branch or `main`. When an Azure pipeline
+omits the repository resource ref, Lockjaw retains the empty `ref` and shows
+[Azure’s default](https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/resources-repositories-repository?view=azure-pipelines)
+of `refs/heads/main` in `effective_ref`. The raw counts in `repositories_by_ref`
+keep omissions separate. A caller can use several refs.
+
+| Observation | Result with an expectation |
+| --- | --- |
+| A caller uses the wrong ref, or the observed set differs from your roster | `mismatch`, exit 1, even if other reads failed |
+| No mismatch, but the result is empty, redacted, unresolved, skipped or incomplete | `unknown`, exit 4 |
+| Complete evidence agrees | `matched`, original scan exit |
+
+A missing name means the caller was absent from the observed set. Check
+permissions before concluding it was removed. Authentication failure and
+cancellation keep exits 3 and 130. Without expectations you get the original
+scan status. The command checks every page even when you request `--limit 1`.
 
 ## Prepare and verify a change
 
 ```sh
-lockjaw tickets review.json --gating --owner Platform -o changes.md
+lockjaw tickets review.json --scope terraform --gating --limit 3
+lockjaw tickets review.json --owner Platform --owner-for org/apps/web=Web -o changes.md
 lockjaw fix review.json --dry-run --platform linux_amd64 --platform darwin_arm64
 lockjaw diff before.json after.json -f json -o delta.json
 ```
 
-Drafts are grouped by repository and rule. Verify the owner with the team.
+Tickets group findings by change. A loose provider constraint and a missing
+lock in the same root share one ticket. Use `--group-by repo` for one ticket
+per repository. Repeat `--owner-for REPO=TEAM` to override `--owner` for
+specific repositories. Check the names with your team.
+
+Use `--repo`, `--filter`, `--scope`, `--rule`, `--severity`, `--consumer-of` or
+`--gating` on either draft command. Standard output shows 10 whole tickets
+or 25 fix suggestions by default. Page with `--limit` and `--offset`. To save
+the entire selection, use `-o FILE` without a limit. Both commands keep the
+scan exit. Each ticket counts its own findings.
+
 A job image can trigger two checks. A tag without a digest, including a minor
 tag, scores MEDIUM on a Terraform image. An unverified executable inherited
 from that job image scores HIGH. The change view groups a unique pair together

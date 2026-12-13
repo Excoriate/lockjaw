@@ -35,6 +35,19 @@ checks cover. For example, a failed terminal page must keep coverage
 incomplete. Whether a platform adapter detects that failure needs an
 integration test.
 
+## Scope selection
+
+The model starts after the scan has selected candidates. The Go test
+`TestGateScopeProduct` checks 112,640 combinations before that boundary.
+`all` preserves the configured threshold. `terraform` and `hygiene` apply
+the same policy to their selected findings and set the threshold to `none`
+for the other class. Neither changes coverage or the scan exit priority.
+
+The offline `consumers` assertion is separate from the scan decision. Its
+counterexamples can return 1 alongside an incomplete scan with exit 4.
+`TestCallerAssertionsAcrossIncompleteScans` checks that distinction and
+the saved decision. The model makes no claim about ref resolution.
+
 ## Investigate a failure
 
 Open `verification/evidence/summary.json` for the gate result and

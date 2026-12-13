@@ -56,9 +56,12 @@ Do not copy source fragments, secrets or internal identifiers into a public repl
 ## Check a proposed change
 
 Use `lockjaw consumers --of org/team/shared -f json -- audit.json` to include
-direct pins that generated no finding. Require the exact intended ref with
-`--expect-ref`. Repeat `--expect-repo` for every trusted caller label.
-Inspect missing, unexpected and unresolved evidence and the command exit.
+direct pins that generated no finding. Require a tag with a qualified
+`--expect-ref refs/tags/v1.2.0` using the approved version. Repeat
+`--expect-repo` for each trusted caller. Compare `verdict` with the saved
+`summary.exit_code`. A proven mismatch can return 1 on an incomplete scan.
+A matching sample with incomplete coverage returns 4. Check missing and
+unexpected names and unresolved evidence before reporting adoption.
 A lock anywhere in the repository cannot establish which lock reached a job.
 Compare full scans with `lockjaw diff -f json -- before.json after.json`.
 Do not count unverified rows as fixed. Keep draft tickets and dry-run

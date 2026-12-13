@@ -159,7 +159,7 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
       <p>{{len .Targets}} target{{if ne (len .Targets) 1}}s{{end}} · {{len .Coverage}} repositor{{if eq (len .Coverage) 1}}y{{else}}ies{{end}} · {{total .Summary}} finding{{if ne (total .Summary) 1}}s{{end}}</p></div>
     <div class="status {{if .Summary.CoverageComplete}}complete{{end}}">
       <strong><a href="#coverage">Coverage {{if .Summary.CoverageComplete}}complete{{else}}incomplete{{end}}</a></strong>
-      <small>Gate {{if eq .Options.GateScope "terraform"}}Terraform only · {{end}}{{text .Summary.Gate}} · {{.Summary.Gating}} gating · exit {{.Summary.ExitCode}}</small>
+      <small>Gate {{if eq .Options.GateScope "terraform"}}Terraform only · {{else if eq .Options.GateScope "hygiene"}}Hygiene only · {{end}}{{text .Summary.Gate}} · {{.Summary.Gating}} gating · exit {{.Summary.ExitCode}}</small>
     </div>
   </div>
   <div class="cards" role="group" aria-label="Filter findings by severity">

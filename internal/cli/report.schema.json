@@ -46,7 +46,8 @@
         "gate_scope": {
           "enum": [
             "all",
-            "terraform"
+            "terraform",
+            "hygiene"
           ],
           "description": "Only eligible findings fail this gate. Display filters do not change it."
         }
@@ -129,6 +130,14 @@
             4,
             130
           ]
+        },
+        "gate_scope": {
+          "enum": [
+            "all",
+            "terraform",
+            "hygiene"
+          ],
+          "description": "Only eligible findings fail this gate. Display filters do not change it."
         }
       },
       "required": [
@@ -277,6 +286,10 @@
               "absent",
               "unknown"
             ]
+          },
+          "default_ref": {
+            "type": "string",
+            "description": "The implicit Azure repository resource ref when no ref was declared."
           }
         },
         "required": [

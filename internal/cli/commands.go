@@ -185,7 +185,8 @@ func Main(args []string) int {
 	if slices.Contains(rest, "--help") || slices.Contains(rest, "-h") {
 		return text(commandHelp(cmd))
 	}
-	jsonFlag := slices.Equal(rest, []string{"--format", "json"}) || slices.Equal(rest, []string{"--format=json"})
+	jsonFlag := slices.Equal(rest, []string{"--format", "json"}) || slices.Equal(rest, []string{"--format=json"}) ||
+		slices.Equal(rest, []string{"-f", "json"}) || slices.Equal(rest, []string{"-f=json"})
 	switch cmd {
 	case "diff", "consumers", "tickets", "fix":
 		return offline(cmd, rest)

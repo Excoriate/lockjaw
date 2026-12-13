@@ -14,7 +14,7 @@ inputs:
     description: Gate on high, medium, low or none.
     default: high
   gate-scope:
-    description: Gate all findings or only terraform. Coverage always includes all inputs.
+    description: Gate all, terraform or hygiene findings. Coverage always includes all inputs.
     default: all
   format:
     description: Report format (sarif, json, yaml, csv, tsv, md, html, compact or table).

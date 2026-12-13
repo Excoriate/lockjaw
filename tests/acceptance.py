@@ -212,6 +212,8 @@ class Lockjaw(unittest.TestCase):
         self.assertIn(b"1 gating", self.call(1, "scan", self.work, "--scope", "terraform", "--plain").stdout)
         scoped = self.scan(0, self.work, "--gate-scope", "terraform")
         self.assertEqual(scoped["findings"][0]["disposition"], "reported")
+        self.assertEqual(scoped["summary"]["gate_scope"], "terraform")
+        self.assertEqual(self.scan(1, self.work, "--gate-scope", "hygiene")["summary"]["gating"], 1)
         saved = self.home / "scoped.json"
         saved.write_text(json.dumps(scoped))
         self.assertIn(b"Terraform only", self.call(0, "view", saved, "--plain").stdout)
@@ -228,6 +230,8 @@ class Lockjaw(unittest.TestCase):
 
     def test_offline_review_commands(self):
         path = self.save_harbor()
+        for cmd in ("rules", "version"):
+            self.assertEqual(self.call(0, cmd, "-f", "json").stdout, self.call(0, cmd, "--format", "json").stdout)
         for cmd in ("consumers", "diff", "tickets", "fix", "scan"):
             screen = self.call(0, cmd, "--help").stdout
             self.assertTrue(screen.startswith(f"lockjaw {cmd} ".encode()), cmd)
@@ -239,7 +243,8 @@ class Lockjaw(unittest.TestCase):
         steps = self.call(1, "fix", path, "--dry-run", "--platform", "linux_amd64").stdout
         self.assertIn(b"providers lock -platform=linux_amd64", steps)
         self.assertIn(b"!.terraform.lock.hcl", steps)
-        self.call(2, "fix", path)
+        self.assertNotIn(b"darwin_arm64", steps)
+        self.assertIn(b"--dry-run is required", self.call(2, "fix", path).stderr)
         self.call(2, "fix", path, "--dry-run", "--platform", "linux_x;bad")
         self.call(2, "diff", path, path, "-o", path)
         self.assertIn(b"unchanged", self.call(1, "diff", path, path).stdout.lower())
@@ -251,6 +256,44 @@ class Lockjaw(unittest.TestCase):
         self.call(2, "consumers", path, "--of", "team/shared")
         self.call(1, "view", path, "--plain")
         self.call(2, "consumers", path, "--of", "team/shared", "--limit", "0")
+
+    def test_remediation_selection_and_owners(self):
+        path = self.save_harbor()
+        args = ["tickets", path, "--scope", "terraform", "--repo", HARBOR, "--owner", "General",
+                "--owner-for", f"{HARBOR}=Network", "--gating", "--filter", "network"]
+        page = self.call(1, *args, "--limit", "1").stdout
+        self.assertIn(b"**Owner** `Network`", page)
+        self.assertNotIn(b"General", page)
+        self.assertEqual(page.count(b"\n## "), 1)
+        self.assertIn(b"LJ-PROV-001 + LJ-PROV-002", page)
+        self.assertEqual(self.call(1, *args, "--group-by", "repo").stdout.count(b"\n## "), 1)
+        self.assertIn(b"offset 0", page)
+        empty = self.call(1, *args, "--offset", "999").stdout
+        self.assertIn(b"Showing 0 of", empty)
+        self.assertIn(b"offset 999", empty)
+        for flag, value in [("--limit", "0"), ("--offset", "-1"), ("--scope", "bad"),
+                            ("--owner-for", "nope"), ("--owner-for", "acme/repo=Ops"),
+                            ("--owner-for", f"{HARBOR}=Team"), ("--rule", "fake")]:
+            self.call(2, *args, flag, value)
+        plan = self.call(1, "fix", path, "--dry-run", "--scope", "terraform", "--rule", "LJ-PROV-002",
+                         "--platform", "linux_arm64", "--limit", "1").stdout
+        self.assertEqual(plan.count(b"-platform="), 1)
+        self.assertIn(b"-platform=linux_arm64", plan)
+
+    def test_consumer_assertion_uses_every_row(self):
+        (self.work / "azure-pipelines.yml").write_text(
+            "resources:\n  repositories:\n  - repository: shared\n    name: Tools/Build\n"
+            "steps:\n- template: init.yml@shared\n")
+        path = self.home / "caller.json"
+        self.call(4, "scan", self.work, "-f", "json", "-o", path)
+        args = ["consumers", path, "--of", "tools/build", "-f", "json"]
+        self.call(2, *args, "--expect-repo", "not-a-label")
+        for ref, exit_code, count in (("main", 4, 0), ("refs/heads/main", 4, 0), ("refs/tags/main", 1, 1)):
+            data = json.loads(self.call(exit_code, *args, "--expect-ref", ref, "--expect-repo", self.work).stdout)
+            self.assertEqual(data["summary"]["exit_code"], 4)
+            self.assertEqual(data["ref_mismatches"], count)
+            self.assertEqual(data["rows"][0]["ref"], "")
+            self.assertEqual(data["rows"][0]["effective_ref"], "refs/heads/main")
 
     def test_rows_scope_and_help(self):
         path = self.save_harbor()

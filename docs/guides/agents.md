@@ -69,14 +69,18 @@ exit 5, so bound the output at the CLI.
 ## Check a rollout
 
 Use `lockjaw consumers --of org/team/shared --expect-ref refs/tags/v1.2.0 -f json -- audit.json`
-with the reviewed ref and a separate expected roster. Inspect `verdict`,
-`ref_mismatches`, `missing_repositories` and the coverage ledger. The
-`lockjaw/consumers/v1` exit can be stricter than the saved scan.
+with one `--expect-repo` per trusted caller. Use a qualified tag when a
+branch with the same name must fail. Inspect `verdict`, `ref_verdict`,
+`roster_verdict` and the coverage ledger. A known mismatch returns 1 even
+when `summary.exit_code` is 4. A matching observed set with incomplete
+coverage returns 4. Require complete evidence before declaring success.
+A matched assertion can still carry an unrelated scan failure.
 `--consumer-of` searches findings only. It cannot certify adoption of a pin.
 
 Compare two full scans with `lockjaw diff -f json -- before.json after.json`.
 Keep the `lockjaw/diff/v1` counts for `unverified` separate from `fixed`.
-Treat every line from `tickets` or `fix --dry-run` as a draft for review.
+Use `--limit 3` on `tickets` or `fix --dry-run` to review a small sample.
+Treat each line as a draft for review.
 [Review the evidence limits](getting-started.md#verify-callers-before-a-rollout).
 
 ## Integrate a custom runner

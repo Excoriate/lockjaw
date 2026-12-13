@@ -11,7 +11,12 @@
 - Include rule descriptions in SARIF and list possible grades in the catalog.
 - Check direct consumers against a ref and roster, compare full scans,
   draft Markdown tickets and preview lock commands without running them.
-- Use `--gate-scope terraform` for CI. View filters preserve the original gate.
+- Distinguish an observed caller mismatch from incomplete coverage. Compare
+  Azure resource defaults and accept case variations in remote caller names.
+- Page through proposed fixes, group provider changes by root and assign a
+  review team per repository. Limit lock suggestions to requested platforms.
+- Gate Terraform or hygiene findings with `--gate-scope`. View filters
+  preserve the original gate.
 - Require a reviewed commit in `LOCKJAW_REF` for the shell installer.
 - Scan local directories and repositories in GitHub and Azure DevOps.
 - Follow supported Terraform dependencies, CI templates and image references

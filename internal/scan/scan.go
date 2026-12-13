@@ -34,7 +34,7 @@ func (run Run) Execute(ctx context.Context) model.Report {
 		Schema: model.Schema, LockjawVersion: run.Version, RulesVersion: model.RulesVersion, ExtractorVersion: model.ExtractorVersion,
 		GeneratedAt: run.Now.UTC().Format(time.RFC3339), Options: run.Policy.Options,
 		Targets: inv.Targets, Coverage: inv.Rows, Findings: []model.Finding{}, Dependencies: []model.Dependency{},
-		Summary: model.Summary{Gate: run.Policy.Options.FailOn, BySeverity: map[string]int{"HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0}},
+		Summary: model.Summary{GateScope: run.Policy.Options.GateScope, Gate: run.Policy.Options.FailOn, BySeverity: map[string]int{"HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0}},
 	}
 	known := map[string]bool{}
 	for _, def := range rules.Catalog() {

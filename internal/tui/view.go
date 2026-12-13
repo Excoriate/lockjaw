@@ -114,8 +114,8 @@ func (m *screen) header(w int) []string {
 			exitColor = coral
 		}
 		gate := s.Gate
-		if m.result.Options.GateScope == "terraform" {
-			gate = "terraform " + gate
+		if scope := m.result.Options.GateScope; scope == "terraform" || scope == "hygiene" {
+			gate = scope + " " + gate
 		}
 		status = m.text("  GATE ") + m.label(strings.ToUpper(report.Text(gate)), white) + m.text("   ") + m.paint(fmt.Sprintf(" EXIT %d ", s.ExitCode), ink, exitColor, true)
 		meta = m.label("Coverage complete", teal)

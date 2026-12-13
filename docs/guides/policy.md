@@ -8,8 +8,9 @@ with `lockjaw explain LJ-PROV-006`.
 ## Choose the gate
 
 `lockjaw scan . --gate-scope terraform` keeps general hygiene in the report
-and excludes it from the findings threshold. The default is `all`. Either
-choice checks coverage for the whole scan. `--scope` only changes the rows
+and excludes it from the findings threshold. Use `--gate-scope hygiene` to gate
+only the complementary set. The default is `all`. Every choice checks coverage
+for the whole scan. `--scope` only changes the rows
 you see. A filtered display can hide failures. Inspect the hidden count or
 reopen the full report with `--gating`.
 

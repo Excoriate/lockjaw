@@ -87,6 +87,8 @@ class ScanAction(unittest.TestCase):
             self.assertEqual(full["findings"][0]["scope"], "hygiene")
             self.assertEqual(limited["findings"][0]["disposition"], "reported")
             self.assertEqual(limited["summary"]["gating"], 0)
+            hygiene = self.scan(1, targets=source, scope="hygiene", fmt="json")
+            self.assertEqual(hygiene["summary"]["gate_scope"], "hygiene")
             self.scan(2, targets=source, scope="unknown")
 
     def test_scans_caller_and_writes_sarif(self):

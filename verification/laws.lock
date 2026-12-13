@@ -37,13 +37,13 @@
   "write-overrides-cancel": "6ef7d4c3a61bca176c15d4b630e664461e311cd3e709b2a70f8f4e64112398b4"
  },
  "correspondence": {
-  "go-policy": "28247f96b5f7016e261f7ce8ebb54cffbadd62491e5747eacc1278ff3f5bfc43",
-  "reach-abort": "28247f96b5f7016e261f7ce8ebb54cffbadd62491e5747eacc1278ff3f5bfc43",
-  "reach-cancelled": "28247f96b5f7016e261f7ce8ebb54cffbadd62491e5747eacc1278ff3f5bfc43",
-  "reach-complete": "28247f96b5f7016e261f7ce8ebb54cffbadd62491e5747eacc1278ff3f5bfc43",
-  "reach-delivery-failure": "28247f96b5f7016e261f7ce8ebb54cffbadd62491e5747eacc1278ff3f5bfc43",
-  "reach-partial": "28247f96b5f7016e261f7ce8ebb54cffbadd62491e5747eacc1278ff3f5bfc43",
-  "scan-outcome": "28247f96b5f7016e261f7ce8ebb54cffbadd62491e5747eacc1278ff3f5bfc43"
+  "go-policy": "671754db640adcb6bf34537b0d06cceda35a85d4ea7e92a7ff3f0d7821fd3832",
+  "reach-abort": "671754db640adcb6bf34537b0d06cceda35a85d4ea7e92a7ff3f0d7821fd3832",
+  "reach-cancelled": "671754db640adcb6bf34537b0d06cceda35a85d4ea7e92a7ff3f0d7821fd3832",
+  "reach-complete": "671754db640adcb6bf34537b0d06cceda35a85d4ea7e92a7ff3f0d7821fd3832",
+  "reach-delivery-failure": "671754db640adcb6bf34537b0d06cceda35a85d4ea7e92a7ff3f0d7821fd3832",
+  "reach-partial": "671754db640adcb6bf34537b0d06cceda35a85d4ea7e92a7ff3f0d7821fd3832",
+  "scan-outcome": "671754db640adcb6bf34537b0d06cceda35a85d4ea7e92a7ff3f0d7821fd3832"
  },
  "manifest": "verification/obligations.toml",
  "obligations": {

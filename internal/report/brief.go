@@ -78,8 +78,9 @@ func groupKey(f model.Finding, by string) string {
 
 type tally struct {
 	group
-	first model.Finding
-	repos map[string]bool
+	first   model.Finding
+	repos   map[string]bool
+	indices []int
 }
 
 func (t *tally) add(f model.Finding) {
@@ -123,19 +124,32 @@ func (t *tally) result() group {
 	return g
 }
 
-func summarize(r model.Report, by string, offset, limit int) brief {
-	groups := map[string]*tally{}
+func rankedGroups(rows []model.Finding, by string) ([]*tally, int) {
+	type identity struct{ name, repo string }
+	groups := map[identity]*tally{}
 	repos := map[string]bool{}
-	pairs := pairedChecks(r.Findings)
-	for i, f := range r.Findings {
-		key := groupKey(f, by)
+	var changes []string
+	if by == "change" {
+		changes = changeKeys(rows)
+	}
+	for i, f := range rows {
+		var k identity
 		if by == "change" {
-			key = changeKey(r.Findings, pairs, i)
+			k.name = changes[i]
+		} else {
+			k.name = groupKey(f, by)
 		}
-		if groups[key] == nil {
-			groups[key] = &tally{group: group{Key: key}, repos: map[string]bool{}}
+		if by == "change" || by == "repo" {
+			k.repo = f.Repo.Key()
 		}
-		groups[key].add(f)
+		if groups[k] == nil {
+			groups[k] = &tally{group: group{Key: k.name}, repos: map[string]bool{}}
+		}
+		g := groups[k]
+		g.add(f)
+		if k.repo != "" {
+			g.indices = append(g.indices, i)
+		}
 		repos[f.Repo.Key()] = true
 	}
 	ranked := make([]*tally, 0, len(groups))
@@ -143,11 +157,22 @@ func summarize(r model.Report, by string, offset, limit int) brief {
 		ranked = append(ranked, g)
 	}
 	slices.SortFunc(ranked, func(a, b *tally) int {
-		return cmp.Or(cmp.Compare(b.Gating, a.Gating), cmp.Compare(model.Rank(b.first.Severity), model.Rank(a.first.Severity)), cmp.Compare(b.Count, a.Count), cmp.Compare(a.Key, b.Key))
+		return cmp.Or(
+			cmp.Compare(b.Gating, a.Gating),
+			cmp.Compare(model.Rank(b.first.Severity), model.Rank(a.first.Severity)),
+			cmp.Compare(b.Count, a.Count),
+			cmp.Compare(a.Key, b.Key),
+			cmp.Compare(a.first.Repo.Key(), b.first.Repo.Key()),
+		)
 	})
+	return ranked, len(repos)
+}
+
+func summarize(r model.Report, by string, offset, limit int) brief {
+	ranked, n := rankedGroups(r.Findings, by)
 	start := min(offset, len(ranked))
 	stop := start + min(len(ranked)-start, limit)
-	b := brief{GateScope: cmp.Or(r.Options.GateScope, "all"), Schema: "lockjaw/brief/v1", GeneratedAt: r.GeneratedAt, Summary: r.Summary, Coverage: Coverage(r), Selection: selection(r), Repositories: len(repos), GroupBy: by, GroupCount: len(ranked), Offset: offset, Groups: make([]group, 0, stop-start)}
+	b := brief{GateScope: cmp.Or(r.Options.GateScope, "all"), Schema: "lockjaw/brief/v1", GeneratedAt: r.GeneratedAt, Summary: r.Summary, Coverage: Coverage(r), Selection: selection(r), Repositories: n, GroupBy: by, GroupCount: len(ranked), Offset: offset, Groups: make([]group, 0, stop-start)}
 	for _, g := range ranked[start:stop] {
 		b.Groups = append(b.Groups, g.result())
 	}

@@ -38,6 +38,9 @@ func Summary(r model.Report) string {
 	if r.Selection != nil && r.Summary.Gating > r.Selection.Gating {
 		fmt.Fprintf(&out, "Hidden by filters  ·  %d gating findings outside this selection\n", r.Summary.Gating-r.Selection.Gating)
 	}
+	if r.Options.GateScope == "hygiene" {
+		out.WriteString("Gate scope  Hygiene only  ·  coverage includes every source\n")
+	}
 	if r.Options.GateScope == "terraform" {
 		out.WriteString("Gate scope  Terraform only  ·  coverage includes every source\n")
 	}

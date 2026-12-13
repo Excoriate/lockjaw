@@ -2,6 +2,9 @@ package report
 
 import (
 	"fmt"
+	"io/fs"
+	"path"
+	"strings"
 
 	"github.com/Excoriate/lockjaw/internal/model"
 )
@@ -45,13 +48,58 @@ func pairedChecks(rows []model.Finding) map[int]int {
 	return pairs
 }
 
-func changeKey(rows []model.Finding, pairs map[int]int, i int) string {
-	if j, ok := pairs[i]; ok {
+// Source paths use forward slashes even on Windows. Reject unresolved
+// expressions and invalid components before treating a value as a root.
+func literalRoot(dir string) bool {
+	return fs.ValidPath(dir) && dir == Text(dir) && !strings.ContainsAny(dir, "\\:{}*?") && !strings.Contains("/"+dir, "/$")
+}
+
+// A root can declare several loose providers across different files. Join
+// them only to the missing lock observed for that same literal directory.
+func changeKeys(rows []model.Finding) []string {
+	type root struct{ repo, dir string }
+	type checks struct {
+		loose, missing bool
+		members        []int
+	}
+	roots := map[root]*checks{}
+	keys := make([]string, len(rows))
+	for i, f := range rows {
+		keys[i] = groupKey(f, "change")
+		if f.Rule != "LJ-PROV-001" && f.Rule != "LJ-PROV-002" {
+			continue
+		}
+		dir := path.Dir(f.Path)
+		if !fs.ValidPath(f.Path) || f.Path == "." || !literalRoot(dir) || f.Rule == "LJ-PROV-002" && f.Subject != dir {
+			continue
+		}
+		if declared := f.Exposure["directory"]; declared != "" && declared != dir {
+			continue
+		}
+		k := root{f.Repo.Key(), dir}
+		if roots[k] == nil {
+			roots[k] = new(checks)
+		}
+		c := roots[k]
+		c.members = append(c.members, i)
+		c.loose = c.loose || f.Rule == "LJ-PROV-001"
+		c.missing = c.missing || f.Rule == "LJ-PROV-002"
+	}
+	for k, c := range roots {
+		if !c.loose || !c.missing {
+			continue
+		}
+		for _, i := range c.members {
+			keys[i] = rows[i].Repo.Label() + " · LJ-PROV-001 + LJ-PROV-002 · " + k.dir
+		}
+	}
+	for i, j := range pairedChecks(rows) {
 		img := rows[i]
 		if img.Rule != "LJ-IMG-001" {
-			img = rows[j]
+			continue
 		}
-		return img.Repo.Label() + " · LJ-CORE-004 + LJ-IMG-001 · " + location(img.Path, img.Line) + " · " + img.Subject
+		keys[i] = img.Repo.Label() + " · LJ-CORE-004 + LJ-IMG-001 · " + location(img.Path, img.Line) + " · " + img.Subject
+		keys[j] = keys[i]
 	}
-	return groupKey(rows[i], "change")
+	return keys
 }

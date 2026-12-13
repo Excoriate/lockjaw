@@ -7,7 +7,7 @@ import (
 )
 
 // For every gate, trust combination, baseline and preview flag, restricting the
-// scope may only demote hygiene. An invented display scope cannot waive risk.
+// scope may only demote the unselected class. An invented display scope cannot waive risk.
 func TestGateScopeProduct(t *testing.T) {
 	cases := []struct {
 		rule, category, execution string
@@ -23,7 +23,7 @@ func TestGateScopeProduct(t *testing.T) {
 		if c.hygiene {
 			f.Scope = "terraform"
 		}
-		for _, scope := range []string{"", "all", "terraform"} {
+		for _, scope := range []string{"", "all", "terraform", "hygiene"} {
 			for _, threshold := range []string{"high", "medium", "low", "none"} {
 				for _, severity := range []string{"HIGH", "MEDIUM", "LOW", "INFO"} {
 					for _, baseline := range []string{"", "HIGH", "MEDIUM", "LOW", "INFO"} {
@@ -33,7 +33,7 @@ func TestGateScopeProduct(t *testing.T) {
 								return Decide(severity, bits&2 != 0, opts, baseline, bits&4 != 0, bits&8 != 0, bits&16 != 0)
 							}
 							want, gate := decide(o)
-							if scope == "terraform" && c.hygiene {
+							if scope == "terraform" && c.hygiene || scope == "hygiene" && !c.hygiene {
 								want, gate = "reported", false
 							}
 							got, gating := decide(ForFinding(o, f))

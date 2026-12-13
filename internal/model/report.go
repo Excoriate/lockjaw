@@ -9,7 +9,7 @@ import (
 
 const Schema = "lockjaw/report/v1"
 const RulesVersion = "1.0.1"
-const ExtractorVersion = "1.0.1"
+const ExtractorVersion = "1.0.2"
 
 type Repo struct {
 	Platform string `json:"platform"`
@@ -145,6 +145,7 @@ type Options struct {
 	CompromiseWindow      string `json:"compromise_window,omitempty"`
 }
 type Summary struct {
+	GateScope        string         `json:"gate_scope,omitempty"`
 	BySeverity       map[string]int `json:"by_severity"`
 	CoverageComplete bool           `json:"coverage_complete"`
 	Gate             string         `json:"gate"`

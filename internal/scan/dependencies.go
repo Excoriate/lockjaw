@@ -29,6 +29,9 @@ func dependencies(v observation, index rules.Index) []model.Dependency {
 			Repo: repo, Lock: lock, Path: r.Path, Line: r.Line, Kind: r.Kind, Platform: r.Platform,
 			Source: path.Join(r.Org, r.Project, r.Name), File: r.File, Ref: r.Raw, Status: "unresolved",
 		}
+		if r.AzureResource && r.Raw == "" {
+			d.DefaultRef = requested(r).ref
+		}
 		fillResolution(&d, index[r])
 		// Dropping a row here could make a check of every declared ref
 		// succeed despite a conflicting reference in an unsafe path.

@@ -30,7 +30,7 @@ func rule(id, name, grades, why, fix string) model.Rule {
 	return model.Rule{ID: "LJ-" + id, Name: name, Severity: strings.Fields(grades), Why: why, Fix: fix}
 }
 
-const lockFix = "Review the selected versions, run terraform providers lock -platform=linux_amd64 -platform=darwin_arm64, commit .terraform.lock.hcl beside the root and use terraform init -lockfile=readonly."
+const lockFix = "Review the selected versions, generate a provider lock for the job’s platforms, commit .terraform.lock.hcl beside the root and use terraform init -lockfile=readonly."
 const imageFix = "Resolve the reviewed image for the target platforms and pin it with @sha256:<manifest digest>."
 const binaryFix = "Select a reviewed full version in this job before the tool's first use and check the binary against a committed SHA256."
 const shaFix = "Pin the reviewed revision to its full 40-character commit SHA."

@@ -83,7 +83,7 @@ func flags(o *options, cmd string) *pflag.FlagSet {
 	f.BoolVarP(&o.verbose, "verbose", "v", false, "print progress and request counts")
 	f.StringVar(&o.ref, "ref", "", "branch, tag or commit for one named repository")
 	if cmd == "scan" {
-		f.StringVar(&o.policy.Options.GateScope, "gate-scope", "all", "gate all findings or only terraform, always check coverage")
+		f.StringVar(&o.policy.Options.GateScope, "gate-scope", "all", "gate all, terraform or hygiene findings, always check coverage")
 	}
 	f.StringVar(&o.policy.Options.FailOn, "fail-on", "high", "gate: high, medium, low or none")
 	f.BoolVar(&o.policy.Options.AllowPartial, "allow-partial", false, "gate findings despite incomplete coverage")
@@ -240,8 +240,8 @@ func parse(cmd string, args []string) (options, error) {
 			}
 		}
 	}
-	if cmd == "scan" && !slices.Contains([]string{"all", "terraform"}, o.policy.Options.GateScope) {
-		return o, errors.New("--gate-scope must be all or terraform")
+	if cmd == "scan" && !slices.Contains([]string{"all", "terraform", "hygiene"}, o.policy.Options.GateScope) {
+		return o, errors.New("--gate-scope must be all, terraform or hygiene")
 	}
 	if !slices.Contains([]string{"high", "medium", "low", "none"}, o.policy.Options.FailOn) {
 		return o, errors.New("--fail-on must be high, medium, low or none")

@@ -16,6 +16,7 @@ import (
 // Ref describes a request for the coordinator. The origin and revision are part
 // of the key so two callers can never accidentally exchange their answers.
 type Ref struct {
+	AzureResource                                       bool // Azure repository resources default to refs/heads/main.
 	From, Commit                                        string
 	Platform, Org, Project, Name, Raw, File, Kind, Path string
 	Line                                                int

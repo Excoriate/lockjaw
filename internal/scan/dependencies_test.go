@@ -161,9 +161,12 @@ steps:
 	a, b := newRepo("Provision", "app-a"), newRepo("Provision", "app-b")
 	templates := newRepo("Cloud Team", "Templates")
 	s := &repositorySet{rows: []model.Candidate{b, a, templates}}
-	s.read = func(c model.Candidate, _ string) model.Snapshot {
+	s.read = func(c model.Candidate, ref string) model.Snapshot {
 		files := map[string][]byte{"build.yml": []byte(pipeline)}
 		if c.Repo == templates.Repo {
+			if ref != "refs/heads/main" {
+				t.Errorf("implicit pipeline resource used repo HEAD: %q", ref)
+			}
 			files = map[string][]byte{"tasks/init.yml": []byte("steps: []")}
 		}
 		return model.Snapshot{Repo: c.Repo, Commit: "abc", Files: files}
@@ -174,7 +177,7 @@ steps:
 	}}
 	var want []model.Dependency
 	for _, c := range []model.Candidate{a, b} {
-		d := model.Dependency{Repo: c.Repo, Lock: "absent", Path: "build.yml", Line: 3, Kind: "checkout", Platform: "ado", Source: "acme/Cloud Team/Templates", Commit: "abc", Status: "resolved"}
+		d := model.Dependency{Repo: c.Repo, Lock: "absent", Path: "build.yml", Line: 3, DefaultRef: "refs/heads/main", Kind: "checkout", Platform: "ado", Source: "acme/Cloud Team/Templates", Commit: "abc", Status: "resolved"}
 		want = append(want, d)
 		d.Kind, d.File = "template", "tasks/init.yml"
 		want = append(want, d)
@@ -340,7 +343,7 @@ steps:
 	}{
 		{"exact", "matched", 0},
 		{"similar-tag", "mismatch", 1},
-		{"missing-caller", "unknown", 4},
+		{"missing-caller", "mismatch", 1},
 		{"unused-alias", "unknown", 4},
 		{"masked-path", "unknown", 4},
 	} {

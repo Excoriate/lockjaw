@@ -204,7 +204,7 @@ func (f *Facts) yaml(file string, b []byte) {
 		resources := map[string]Ref{}
 		for _, v := range items(get(root, "resources", "repositories")) {
 			a := val(v, "repository")
-			r := Ref{Path: file, Line: v.Line, Raw: val(v, "ref"), Kind: "checkout", Platform: "ado", Org: f.Repo.Org, Project: f.Repo.Project, Name: val(v, "name")}
+			r := Ref{AzureResource: true, Path: file, Line: v.Line, Raw: val(v, "ref"), Kind: "checkout", Platform: "ado", Org: f.Repo.Org, Project: f.Repo.Project, Name: val(v, "name")}
 			if left, right, ok := strings.Cut(r.Name, "/"); ok {
 				r.Project, r.Name = left, right
 			}

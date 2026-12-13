@@ -76,6 +76,7 @@ contains spaces. Use `ado:org` or `gh:owner` to scan all visible repositories.
 | Plan fixes by repository and rule | `lockjaw view review.json --group-by change --gating` |
 | Check direct callers, including pinned ones | `lockjaw consumers review.json --of org/team/shared` |
 | Check a required tag | `lockjaw consumers review.json --of org/team/shared --expect-ref refs/tags/v1.2.0` |
+| Preview three proposed changes | `lockjaw tickets review.json --scope terraform --limit 3` |
 | Write Markdown tickets | `lockjaw tickets review.json --gating --owner Platform -o changes.md` |
 | Preview lock commands | `lockjaw fix review.json --dry-run --platform linux_amd64` |
 | Compare full reports | `lockjaw diff before.json after.json` |
@@ -87,7 +88,9 @@ or **Shift+O** for the repository. Press **?** for all shortcuts.
 
 For an incident review, start with `--scope terraform`. Use `--scope hygiene`
 to review other pipeline references and application images separately.
-Both views keep the full scan’s exit status. To gate only Terraform findings in CI, use `lockjaw scan . --gate-scope terraform`. Coverage checks still apply. [Read the selection counts](docs/guides/getting-started.md#triage-a-large-scan)
+Both views keep the full scan’s exit status. [Caller checks](docs/guides/getting-started.md#verify-callers-before-a-rollout)
+can flag a known mismatch even when the scan has gaps.
+To gate only Terraform findings in CI, use `lockjaw scan . --gate-scope terraform`. Coverage checks still apply. [Read the selection counts](docs/guides/getting-started.md#triage-a-large-scan)
 before drawing conclusions from a short list.
 
 The HTML report ranks the repositories and rules behind the most gate

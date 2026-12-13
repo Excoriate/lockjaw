@@ -125,7 +125,10 @@ func reopen(name string) (model.Report, error) {
 // A saved projection can omit findings. It cannot contain more failures than
 // the unfiltered decision or invent a repository outside the coverage ledger.
 func consistent(r model.Report) bool {
-	if !slices.Contains([]string{"", "all", "terraform"}, r.Options.GateScope) || len(r.Targets) == 0 || r.Options.FailOn != r.Summary.Gate || !slices.Contains([]string{"none", "high", "medium", "low"}, r.Summary.Gate) {
+	if r.Summary.GateScope != "" && r.Summary.GateScope != r.Options.GateScope {
+		return false
+	}
+	if !slices.Contains([]string{"", "all", "terraform", "hygiene"}, r.Options.GateScope) || len(r.Targets) == 0 || r.Options.FailOn != r.Summary.Gate || !slices.Contains([]string{"none", "high", "medium", "low"}, r.Summary.Gate) {
 		return false
 	}
 	observed := make(map[model.Repo]bool)

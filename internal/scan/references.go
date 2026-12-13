@@ -81,7 +81,13 @@ func (p Plan) resolve(ctx context.Context, inv Inventory, reads map[string]obser
 }
 
 func requested(e extract.Ref) revision {
-	return revision{at(e.Platform, e.Org, e.Project, e.Name), e.Raw}
+	// The pipeline resource default is independent of the repository's HEAD.
+	// Keep Raw empty so an implicit ref never satisfies a declared-pin check.
+	ref := e.Raw
+	if e.AzureResource && ref == "" {
+		ref = "refs/heads/main"
+	}
+	return revision{at(e.Platform, e.Org, e.Project, e.Name), ref}
 }
 
 // A worker owns every revision of one repository in this wave. It can reuse
@@ -214,7 +220,7 @@ func (p Plan) resolveOne(ctx context.Context, e extract.Ref, loc location, c *mo
 		}
 		*c = matches[0]
 	}
-	s := remote.Reader.Read(ctx, *c, e.Raw)
+	s := remote.Reader.Read(ctx, *c, requested(e).ref)
 	if s.Reason != "" && len(s.Files) == 0 {
 		return rules.Resolution{Reason: "cannot read consumed revision"}
 	}
