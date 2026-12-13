@@ -51,6 +51,34 @@ your usual secret manager. Keep secrets out of the conversation.
 with missing coverage can still identify useful fixes. A filtered file retains
 the original decision and cannot restore omitted rows.
 
+## Bound the response
+
+```sh
+lockjaw view --brief -f json --gating --limit 3 -- audit.json
+lockjaw view --group-by source --limit 3 -f json -- audit.json
+```
+
+The `lockjaw/brief/v1` document includes the original `summary`, counts for
+`coverage` and `selection`, and a page of groups. It omits raw evidence,
+filter history and individual coverage records. Follow `next_offset` with
+`--offset` and the same options. Inspect the sample fingerprint with
+`--filter` in the original file. A clipped group has `truncated: true`.
+A brief cannot be reopened as a report. A pipe closed early can produce
+exit 5, so bound the output at the CLI.
+
+## Check a rollout
+
+Use `lockjaw consumers --of org/team/shared --expect-ref refs/tags/v1.2.0 -f json -- audit.json`
+with the reviewed ref and a separate expected roster. Inspect `verdict`,
+`ref_mismatches`, `missing_repositories` and the coverage ledger. The
+`lockjaw/consumers/v1` exit can be stricter than the saved scan.
+`--consumer-of` searches findings only. It cannot certify adoption of a pin.
+
+Compare two full scans with `lockjaw diff -f json -- before.json after.json`.
+Keep the `lockjaw/diff/v1` counts for `unverified` separate from `fixed`.
+Treat every line from `tickets` or `fix --dry-run` as a draft for review.
+[Review the evidence limits](getting-started.md#verify-callers-before-a-rollout).
+
 ## Integrate a custom runner
 
 1. Read `lockjaw version --format json`, `lockjaw rules --format json` and

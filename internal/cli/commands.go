@@ -11,6 +11,9 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
+
+	"golang.org/x/mod/module"
 
 	"github.com/Excoriate/lockjaw/internal/cache"
 	"github.com/Excoriate/lockjaw/internal/model"
@@ -19,28 +22,27 @@ import (
 	"github.com/Excoriate/lockjaw/internal/rules"
 )
 
-const help = `lockjaw   ·   Terraform pinning audit                   lockjaw scan --help
+const help = `lockjaw   ·   Terraform pinning audit
 
-  Scan a directory, Azure DevOps project or GitHub repository
-    lockjaw scan .
-    lockjaw scan 'ado:org/My Project'
-    lockjaw scan gh:owner/repo
+  Scan      lockjaw scan .
+            lockjaw scan 'ado:org/My Project'
+            lockjaw scan gh:owner/repo --plain --gating
 
-  Open a searchable HTML report
-    lockjaw scan 'ado:org/My Project' --html audit.html --open
-    lockjaw scan gh:owner/repo --open
-    lockjaw scan ado:org gh:owner --html fleet.html
+  Browser   lockjaw scan 'ado:org/My Project' --html audit.html --open
+            lockjaw scan gh:owner/repo --open
+            lockjaw scan ado:org gh:owner --html fleet.html
 
-  Copy, export or reopen
-    lockjaw scan . --plain --gating                  One row per gate failure
-    lockjaw scan . -f tsv -o audit.tsv               Spreadsheet
-    lockjaw scan . -f json -o audit.json             Keep the whole scan
-    lockjaw view audit.json --open                   Browse offline
+  Review    lockjaw scan . -f json -o audit.json
+            lockjaw view audit.json --brief
+            lockjaw consumers audit.json --of team/shared
+            lockjaw tickets audit.json --gating --owner Platform
+            lockjaw diff before.json after.json
 
-  Tokens   AZURE_DEVOPS_EXT_PAT, AZURE_DEVOPS_TOKEN · GH_TOKEN, GITHUB_TOKEN
-  Views    Tab list / split   [ ] resize   Enter details   ? shortcuts
-  Exits    0 passed   1 gate failed   4 incomplete coverage
-  More     auth check   rules   explain   baseline   cache   skills   version
+  Tokens    AZURE_DEVOPS_EXT_PAT, AZURE_DEVOPS_TOKEN · GH_TOKEN, GITHUB_TOKEN
+  Views     Tab list / split   [ ] resize   Enter details   ? shortcuts
+  Exits     0 passed   1 gate failed   4 incomplete coverage
+  Help      lockjaw scan --help   lockjaw view --help   lockjaw explain assumed
+  More      auth check   rules   baseline   fix   cache   skills   version
 `
 
 const credentials = `Targets   A directory, gh:owner[/repo] or ado:org[/project[/repo]]
@@ -62,6 +64,10 @@ var schema []byte
 // Version can be set for a distribution build. go install supplies its own tag.
 var Version = "dev"
 
+// Source archives have no .git directory. Distributors can stamp the
+// reviewed revision and UTC commit time alongside the version.
+var Commit, Date string
+
 func version() map[string]string {
 	info := map[string]string{"version": Version, "rules_version": model.RulesVersion, "extractor_version": model.ExtractorVersion, "commit": "unknown", "date": "unknown"}
 	if b, ok := debug.ReadBuildInfo(); ok {
@@ -77,7 +83,27 @@ func version() map[string]string {
 			}
 		}
 	}
+	stamp(info)
 	return info
+}
+
+func stamp(info map[string]string) {
+	if Commit != "" {
+		info["commit"] = Commit
+	}
+	if Date != "" {
+		info["date"] = Date
+	}
+	v := info["version"]
+	if !module.IsPseudoVersion(v) {
+		return
+	}
+	if rev, err := module.PseudoVersionRev(v); err == nil && info["commit"] == "unknown" {
+		info["commit"] = rev
+	}
+	if t, err := module.PseudoVersionTime(v); err == nil && info["date"] == "unknown" {
+		info["date"] = t.UTC().Format(time.RFC3339)
+	}
 }
 func bad(err error) int {
 	fmt.Fprintln(os.Stderr, "lockjaw:", report.Text(err.Error()))
@@ -93,25 +119,76 @@ func cacheDir() (string, error) {
 	return filepath.Join(dir, "lockjaw"), nil
 }
 
+func commandHelp(cmd string) string {
+	var intro string
+	switch cmd {
+	case "diff", "consumers", "tickets", "fix":
+		return offlineHelp[cmd]
+	case "skills":
+		return skillUsage
+	case "auth":
+		return credentials
+	case "baseline":
+		return `lockjaw baseline create FILE TARGET...    Record a complete, unfiltered scan
+lockjaw baseline show FILE                Inspect accepted severity ceilings
+lockjaw scan TARGET --baseline FILE       Gate new or worse findings
+
+Review the file before trusting it. Creation can replace an existing baseline.
+`
+	case "cache":
+		return "lockjaw cache path     Show the local input cache\nlockjaw cache prune    Remove cached inputs\n\nThe cache holds inputs, not reports. Use --no-cache to bypass it.\n"
+	case "rules":
+		return "lockjaw rules [--format json]   List rules and possible severities\nlockjaw rules --schema          Print the full JSON report schema\nlockjaw rules --gaps            Show limits on analysis\n"
+	case "version":
+		return "lockjaw version [--format json]    Show the build and detector versions\n"
+	case "explain":
+		return "lockjaw explain RULE    Show why a rule fires and how to fix it\nTry lockjaw explain LJ-PROV-001 or list IDs with lockjaw rules.\nTerms    assumed, contingent, judged, discovery, credential-visible, partial\n"
+	case "view":
+		intro = `lockjaw view REPORT.json [options]   Review a saved scan offline
+
+  lockjaw view audit.json --open                         Search in a browser
+  lockjaw view audit.json --brief --gating               Top failing repos
+  lockjaw view audit.json --group-by change              Fixes by repo and rule
+  lockjaw view audit.json --group-by source              Shared dependencies
+  lockjaw view audit.json --consumer-of org/team/shared  Matching callers
+  lockjaw view audit.json --brief -f json --limit 3      Small agent response
+  lockjaw view audit.json --plain --rows-only            Copy ticket rows
+
+Use the path you gave -o or exported in the viewer. Scans are not autosaved.
+Save a full scan with lockjaw scan TARGET -f json -o audit.json.
+Filters keep the original coverage, gate and exit. A brief cannot be reopened.
+`
+	case "scan":
+		intro = `lockjaw scan TARGET... [options]   Audit the working tree or visible default branches
+
+  lockjaw scan .                                            Interactive review
+  lockjaw scan 'ado:org/My Project' --html audit.html --open  Browse a saved report
+  lockjaw scan gh:owner/repo --plain --gating                Copy gate failures
+  lockjaw scan ado:org gh:owner -f json -o audit.json        Save a full report
+  lockjaw scan . --gate-scope terraform                      Gate Terraform only
+
+--scope filters the view only. --gate-scope selects which findings can fail CI.
+Coverage still includes all sources. See lockjaw view --help for offline review.
+
+` + credentials
+	default:
+		return help
+	}
+	return intro + "\nOptions\n" + flags(&options{}, cmd).FlagUsagesWrapped(79) + "\nData goes to stdout. Exit 0 passed, 1 gate failed, 2 usage, 3 authentication,\n4 incomplete, 5 delivery failed, 130 interrupted. Use --brief instead of head.\n"
+}
+
 func Main(args []string) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" || args[0] == "-h" {
 		return text(help)
 	}
 	cmd, rest := args[0], args[1:]
 	if slices.Contains(rest, "--help") || slices.Contains(rest, "-h") {
-		if cmd == "skills" {
-			return text(skillUsage)
-		}
-		if cmd == "auth" {
-			return text(credentials)
-		}
-		if cmd != "scan" && cmd != "view" {
-			return text(help)
-		}
-		return text(help + "\n" + credentials + "\nOptions\n" + flags(&options{}, cmd).FlagUsagesWrapped(79) + "\nData goes to stdout. Exit 0 passed, 1 gate failed, 2 usage, 3 authentication,\n4 incomplete, 5 delivery failed, 130 interrupted.\n")
+		return text(commandHelp(cmd))
 	}
 	jsonFlag := slices.Equal(rest, []string{"--format", "json"}) || slices.Equal(rest, []string{"--format=json"})
 	switch cmd {
+	case "diff", "consumers", "tickets", "fix":
+		return offline(cmd, rest)
 	case "skills":
 		return skillCommand(rest)
 	case "version", "--version":
@@ -153,18 +230,24 @@ func Main(args []string) int {
 		}
 		var out strings.Builder
 		for _, r := range rules.Catalog() {
-			fmt.Fprintf(&out, "%-15s  %s\n", r.ID, r.Name)
+			fmt.Fprintf(&out, "%-15s  %-15s  %s\n", r.ID, strings.Join(r.Severity, "/"), r.Name)
 		}
 		return text(out.String())
 	case "explain":
 		if len(rest) == 1 {
+			if meaning := glossary[strings.ToLower(rest[0])]; meaning != "" {
+				return text(meaning + "\n")
+			}
 			for _, r := range rules.Catalog() {
 				if strings.EqualFold(r.ID, rest[0]) {
-					return text(r.ID + "  ·  " + r.Name + "\n\n" + r.Why + "\n\nFix\n" + r.Fix + "\n\nCheck the reported job, path and revision. If the rule does not apply,\nrecord a scoped exception with a reason, owner and expiry in trusted policy.\n")
+					return text(r.ID + "  ·  " + r.Name + "  ·  " + strings.Join(r.Severity, " / ") + "\n\n" + r.Why + "\n\nFix\n" + r.Fix + "\n\nCheck the reported job, path and revision. If the rule does not apply,\nrecord a scoped exception with a reason, owner and expiry in trusted policy.\n")
 				}
 			}
 		}
-		return bad(errors.New("expected a rule ID from 'lockjaw rules'"))
+		if len(rest) == 1 {
+			return bad(errors.New("unknown rule, see 'lockjaw rules'"))
+		}
+		return bad(errors.New("usage: lockjaw explain RULE"))
 	case "baseline":
 		if len(rest) < 2 {
 			return bad(errors.New("usage: lockjaw baseline create FILE TARGET... | show FILE"))

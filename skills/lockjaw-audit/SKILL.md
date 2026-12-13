@@ -46,6 +46,11 @@ unless the user authorized the file and its contents. Use a fresh private
 destination outside the tree when saving a report. Avoid overwriting an earlier
 audit. Keep the report out of shared logs.
 
+For large scans, keep the full JSON in a fresh private file. Read a bounded
+page with `lockjaw view --brief -f json -- audit.json` using the chosen path.
+The brief has schema `lockjaw/brief/v1` and keeps the full decision. Do not
+truncate stdout with `head`. An early close can return delivery status 5.
+
 Use the default gate unless the user specifies another policy. Never add
 `--allow-partial`, trust repository suppressions, create a baseline or silence
 the gate to make a run pass. Check `summary.gate` and `summary.coverage_complete`

@@ -180,7 +180,7 @@ func (p Policy) Apply(f *model.Finding, repo []Exception) bool {
 	for _, s := range p.Config.Suppressions {
 		consider(s, true)
 	}
-	d, gate := Decide(f.Severity, f.Preview, p.Options, p.Baseline[f.Fingerprint], active != nil, expired != nil, untrusted != nil)
+	d, gate := Decide(f.Severity, f.Preview, ForFinding(p.Options, *f), p.Baseline[f.Fingerprint], active != nil, expired != nil, untrusted != nil)
 	f.Disposition = d
 	switch {
 	case expired != nil:

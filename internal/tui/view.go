@@ -113,13 +113,14 @@ func (m *screen) header(w int) []string {
 		if s.ExitCode != 0 {
 			exitColor = coral
 		}
-		status = m.text("  GATE ") + m.label(strings.ToUpper(report.Text(s.Gate)), white) + m.text("   ") + m.paint(fmt.Sprintf(" EXIT %d ", s.ExitCode), ink, exitColor, true)
+		gate := s.Gate
+		if m.result.Options.GateScope == "terraform" {
+			gate = "terraform " + gate
+		}
+		status = m.text("  GATE ") + m.label(strings.ToUpper(report.Text(gate)), white) + m.text("   ") + m.paint(fmt.Sprintf(" EXIT %d ", s.ExitCode), ink, exitColor, true)
 		meta = m.label("Coverage complete", teal)
 		if !s.CoverageComplete {
 			meta = m.label("Coverage incomplete", coral)
-		}
-		if w >= 76 {
-			meta = m.text(fmt.Sprintf("%d gating  ·  ", s.Gating)) + meta
 		}
 	} else {
 		p := m.latest
@@ -138,38 +139,91 @@ func (m *screen) header(w int) []string {
 	for _, severity := range severities[1:] {
 		numbers = append(numbers, m.label(fmt.Sprint(s.BySeverity[severity])+" "+severity, shade(severity)))
 	}
-	grades := strings.Join(numbers, m.text("   "))
-	counts := map[string]int{}
-	platforms := map[string]int{}
-	for _, c := range m.result.Coverage {
-		counts[c.Read]++
-		platforms[c.Repo.Platform]++
-	}
-	if !m.ready && len(platforms) > 1 {
-		var seen []string
-		for _, id := range []string{"ado", "gh", "local"} {
-			if n := platforms[id]; n > 0 {
-				seen = append(seen, fmt.Sprintf("%s %d", strings.ToUpper(id), n))
-			}
+	n := report.Coverage(m.result)
+	if !m.ready {
+		platforms := map[string]int{}
+		for _, c := range m.result.Coverage {
+			platforms[c.Repo.Platform]++
 		}
-		meta = m.text(strings.Join(seen, "  ")+"  ·  ") + meta
+		if len(platforms) > 1 {
+			var seen []string
+			for _, id := range []string{"ado", "gh", "local"} {
+				if count := platforms[id]; count > 0 {
+					seen = append(seen, fmt.Sprintf("%s %d", strings.ToUpper(id), count))
+				}
+			}
+			meta = m.text(strings.Join(seen, "  ")+"  ·  ") + meta
+		}
 	}
-	scope := fmt.Sprintf("%d read · %d skipped · %d failed", counts["complete"]+counts["partial"], counts["skipped"], counts["failed"])
-	if counts["partial"] > 0 {
-		scope = fmt.Sprintf("%d read · %d partial · %d skipped · %d failed", counts["complete"], counts["partial"], counts["skipped"], counts["failed"])
+	grades := strings.Join(numbers, m.text("   "))
+	if m.ready {
+		gating := m.text(fmt.Sprintf("%d gating  ·  ", s.Gating))
+		space := w - ansi.StringWidth(gating) - ansi.StringWidth(meta) - 2
+		if ansi.StringWidth(grades) > space {
+			grades = strings.Join(numbers, m.text(" "))
+		}
+		if ansi.StringWidth(grades) > space {
+			status = gating + status
+		} else {
+			meta = gating + meta
+		}
+	}
+	scope := fmt.Sprintf("%d read · %d skipped · %d failed", n.Complete, n.Skipped, n.Failed)
+	if n.Partial > 0 {
+		scope = fmt.Sprintf("%d read · %d partial · %d skipped · %d failed", n.Complete, n.Partial, n.Skipped, n.Failed)
 	}
 	scopeText := m.text(scope)
-	if counts["failed"] > 0 || counts["partial"] > 0 {
+	if n.Failed > 0 || n.Partial > 0 {
 		scopeText = m.label(scope, coral)
 	}
 	barWidth := max(1, min(ansi.StringWidth(grades), w-ansi.StringWidth(scope)-3))
 	return []string{
 		"",
 		m.ends(brand+title, status, w),
-		"",
+		m.contextLine(n, w),
 		m.ends(grades, meta, w),
 		m.ends(m.meter(barWidth), scopeText, w),
 	}
+}
+
+// Read failures have their own counters. Explain the other two ways that a
+// scan can be incomplete, even with zero failed or partial reads.
+func (m *screen) contextLine(n report.CoverageCounts, w int) string {
+	if !m.ready {
+		return ""
+	}
+	var causes []string
+	if n.DiscoveryIncomplete > 0 {
+		causes = append(causes, fmt.Sprintf("Discovery gaps %d/%d", n.DiscoveryIncomplete, n.Targets))
+	}
+	if n.AnalysisIncomplete > 0 {
+		causes = append(causes, fmt.Sprintf("Analysis gaps %d/%d", n.AnalysisIncomplete, n.Complete+n.Partial))
+		for _, c := range m.coverage {
+			if len(c.Gaps) > 0 && c.Gaps[0].Kind != "" {
+				causes = append(causes, report.Text(c.Gaps[0].Kind))
+				break
+			}
+		}
+	}
+	if len(causes) == 0 && (n.Failed > 0 || n.Partial > 0) {
+		c := m.coverage[0]
+		if c.Reason != "" {
+			causes = append(causes, "Read "+c.Read, report.Text(c.Reason))
+		}
+	}
+	var hidden string
+	if m.hiddenGates > 0 {
+		hidden = fmt.Sprintf("%d gating hidden", m.hiddenGates)
+		switch {
+		case m.result.Selection != nil && m.result.Summary.Gating-m.result.Selection.Gating == m.hiddenGates,
+			m.severity == 0 && m.query == "" && m.prompt != "Filter":
+			hidden = fmt.Sprintf("%d gating outside subset", m.hiddenGates)
+		case !m.ledger && !m.detail && !m.help && m.prompt == "":
+			hidden += " · esc reset"
+		}
+		hidden = "  " + hidden
+	}
+	return m.ends(m.label(strings.Join(causes, " · "), coral), m.label(hidden, amber), w)
 }
 
 func (m *screen) meter(w int) string {
@@ -332,10 +386,12 @@ func (m *screen) footer(w int) []string {
 	var a, b, status string
 	switch {
 	case m.prompt != "":
-		title, hint := " "+m.prompt+" ", "repository, path, rule or subject"
+		title, hint := " "+m.prompt+" ", "repo, path, rule, subject or fingerprint"
 		if m.prompt == "Export" {
 			hint = "new file · .json .md .html .yaml .csv .tsv .txt .sarif"
-			status = m.text("Filtered findings and full coverage · .txt compact · .tsv spreadsheet")
+			info := fmt.Sprintf("Rows %d · full coverage", len(m.rows))
+			folder := shortName(m.exportFolder(), w-ansi.StringWidth(info)-10)
+			status = m.ends(m.text("Folder  ")+m.label(folder, white), m.text(info), w)
 		}
 		a = m.paint(title, ink, teal, true) + m.text(" ")
 		if m.input == "" {
@@ -349,9 +405,15 @@ func (m *screen) footer(w int) []string {
 			a += m.label(input+"▏", white)
 		}
 		b = m.text("enter  confirm     esc  cancel     ctrl+u  clear")
+		if m.prompt == "Export" {
+			b = m.text("enter  save new file     esc  cancel     ctrl+u  clear")
+		}
 	case m.help:
 		a = m.label("?  close help", teal) + m.text("     esc  back     q  quit")
 		b = m.text("ctrl+c  cancel scan and inspect partial results · press again to quit")
+		if m.ready {
+			b = m.text("ctrl+c  quit     Relative exports start in the current folder.")
+		}
 		status = m.text("Filters change the view and export. The scan exit status stays the same.")
 	default:
 		move, enter, tab, other := "move", "details", "list", "coverage"
@@ -364,13 +426,20 @@ func (m *screen) footer(w int) []string {
 		if m.detail {
 			move, enter = "scroll", "back"
 		}
-		a = m.keys("↑↓", move, "↵", enter, "tab", tab, "[ ]", "resize", "c", other, "?", "help", "q", "quit")
-		gate := "gating only"
-		if m.gating {
-			gate = "all findings"
+		a = m.keys("tab", tab, "[ ]", "resize", "c", other, "?", "help", "q", "quit")
+		if _, n := m.position(); n > 0 {
+			a = m.keys("↑↓", move, "↵", enter) + m.text("   ") + a
 		}
-		b = m.keys("/", "filter", "s", "severity", "f", gate, "r", "by repo", "g", "by rule", "e", "export")
-		file, repo := m.destinations()
+		if m.ready {
+			gate := "gating only"
+			if m.gating {
+				gate = "all statuses"
+			}
+			b = m.keys("/", "filter", "s", "severity", "f", gate, "r", "by repo", "g", "by rule", "e", "export")
+		} else {
+			b = m.keys("/", "filter", "s", "severity", "r", "by repo", "g", "by rule")
+		}
+		file, repo, _ := m.destinations()
 		if file != "" {
 			status = m.keys("o", "open file", "O", "open repo")
 		} else if repo != "" {
@@ -392,7 +461,7 @@ func (m *screen) footer(w int) []string {
 		status = m.label("Cancelling  ·  ctrl+c again to quit", amber)
 	}
 	if m.notice != "" {
-		status = m.label(m.notice, amber)
+		status = m.label(shortName(m.notice, w), amber)
 	}
 	return []string{rule, a, b, status}
 }

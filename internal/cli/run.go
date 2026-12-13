@@ -116,7 +116,7 @@ func reopen(name string) (model.Report, error) {
 	if json.Unmarshal(data, &r) != nil || r.Schema != model.Schema || r.Targets == nil || r.Coverage == nil || r.Findings == nil || r.Summary.BySeverity == nil || !slices.Contains([]int{0, 1, 3, 4, 130}, r.Summary.ExitCode) {
 		return r, errors.New("expected a lockjaw/report/v1 JSON report")
 	}
-	if !consistent(r) || r.Summary.CoverageComplete != policy.Complete(r.Targets, r.Coverage) || r.Summary.ExitCode != policy.Exit(false, r.Summary.ExitCode == 3, r.Summary.ExitCode == 130, false, r.Summary.CoverageComplete, r.Options.AllowPartial, r.Summary.Gating > 0) {
+	if !consistent(r) || !report.ValidSelection(r) || r.Summary.CoverageComplete != policy.Complete(r.Targets, r.Coverage) || r.Summary.ExitCode != policy.Exit(false, r.Summary.ExitCode == 3, r.Summary.ExitCode == 130, false, r.Summary.CoverageComplete, r.Options.AllowPartial, r.Summary.Gating > 0) {
 		return r, errors.New("saved report has inconsistent coverage or exit status")
 	}
 	return r, nil
@@ -125,7 +125,7 @@ func reopen(name string) (model.Report, error) {
 // A saved projection can omit findings. It cannot contain more failures than
 // the unfiltered decision or invent a repository outside the coverage ledger.
 func consistent(r model.Report) bool {
-	if len(r.Targets) == 0 || r.Options.FailOn != r.Summary.Gate || !slices.Contains([]string{"none", "high", "medium", "low"}, r.Summary.Gate) {
+	if !slices.Contains([]string{"", "all", "terraform"}, r.Options.GateScope) || len(r.Targets) == 0 || r.Options.FailOn != r.Summary.Gate || !slices.Contains([]string{"none", "high", "medium", "low"}, r.Summary.Gate) {
 		return false
 	}
 	observed := make(map[model.Repo]bool)
@@ -155,6 +155,9 @@ func consistent(r model.Report) bool {
 }
 
 func consistentDecisions(r model.Report, observed map[model.Repo]bool) bool {
+	if len(r.Summary.BySeverity) != 4 {
+		return false
+	}
 	counts := map[string]int{}
 	gating := 0
 	for _, f := range r.Findings {
@@ -163,7 +166,7 @@ func consistentDecisions(r model.Report, observed map[model.Repo]bool) bool {
 		}
 		counts[f.Severity]++
 		// Baselines and suppressions cannot promote a below-threshold row.
-		_, eligible := policy.Decide(f.Severity, f.Preview, r.Options, "", false, false, false)
+		_, eligible := policy.Decide(f.Severity, f.Preview, policy.ForFinding(r.Options, f), "", false, false, false)
 		if eligible == (f.Disposition == "reported") {
 			return false
 		}
@@ -263,11 +266,17 @@ func (o options) replacesInput() bool {
 }
 
 func (o options) selectFindings(r model.Report) model.Report {
-	r = report.Filter(r, o.rule, o.filter, o.severity)
-	if o.gating {
-		r.Findings = slices.DeleteFunc(r.Findings, func(f model.Finding) bool { return !f.Gating() })
+	return report.Filter(r, model.Filter{Rule: o.rule, Text: o.filter, Severity: o.severity, GatingOnly: o.gating, Scope: o.scope, ConsumerOf: o.consumerOf})
+}
+
+func (o options) render(r model.Report) ([]byte, error) {
+	if o.rowsOnly {
+		return report.Rows(r, o.format)
 	}
-	return r
+	if o.brief {
+		return report.Brief(r, o.group, o.offset, o.limit, o.format == "json")
+	}
+	return report.Render(r, o.format, o.show)
 }
 
 func execute(cmd string, o options) int {
@@ -316,7 +325,7 @@ func execute(cmd string, o options) int {
 		var last time.Time
 		run.Notify = func(e model.Progress) {
 			if useEvents {
-				if len(e.Findings) > 0 && (o.rule != "" || o.filter != "" || o.severity != "" || o.gating) {
+				if len(e.Findings) > 0 && (o.rule != "" || o.filter != "" || o.severity != "" || o.gating || o.scope != "" || o.consumerOf != "") {
 					e.Findings = o.selectFindings(model.Report{Findings: e.Findings}).Findings
 				}
 				select {
@@ -380,7 +389,7 @@ func execute(cmd string, o options) int {
 			return policy.Exit(false, false, r.Summary.ExitCode == 130, true, false, false, false)
 		}
 	} else {
-		b, err := report.Render(r, o.format, o.show)
+		b, err := o.render(r)
 		if o.open && o.output == "" && err == nil {
 			var dir string
 			dir, err = os.MkdirTemp("", "lockjaw-report-*")

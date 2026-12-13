@@ -82,3 +82,12 @@ func Decide(severity string, preview bool, opts model.Options, baselineSeverity 
 		return "gating", true
 	}
 }
+
+// ForFinding applies an explicit gate boundary before the ordinary threshold
+// and trust checks. Scope is never inferred from a display filter.
+func ForFinding(opts model.Options, f model.Finding) model.Options {
+	if opts.GateScope == "terraform" && f.ReviewScope() == "hygiene" {
+		opts.FailOn = "none"
+	}
+	return opts
+}

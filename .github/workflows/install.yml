@@ -95,3 +95,62 @@ jobs:
         env:
           REPORT: ${{ steps.audit.outputs.path }}
         run: jq -e '.summary.coverage_complete and .summary.exit_code == 0 and (.findings | map(.rule) == ["LJ-CORE-003"])' "$REPORT"
+
+  preview:
+    name: Attested preview builds
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'Excoriate/lockjaw' && github.ref == 'refs/heads/main'
+    needs: [smoke, consumer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Require CI on the exact source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$GITHUB_SHA&branch=main" |
+            jq -e '.workflow_runs[0].conclusion == "success"'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build and verify preview binaries
+        env:
+          GOWORK: 'off'
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          go mod download
+          go mod verify
+          mkdir preview
+          for os in linux darwin windows; do
+            suffix=''
+            if [[ "$os" == windows ]]; then suffix=.exe; fi
+            for arch in amd64 arm64; do
+              GOOS="$os" GOARCH="$arch" GOPROXY=off go build -mod=readonly -trimpath -buildvcs=true \
+                -o "preview/lockjaw-$os-$arch$suffix" ./cmd/lockjaw
+            done
+          done
+          cd preview
+          ./lockjaw-linux-amd64 version --format json | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'
+          ./lockjaw-linux-amd64 scan ../examples/pinned --no-cache -f json | jq -e '.summary.coverage_complete'
+          sha256sum lockjaw-* > checksums.txt
+          sha256sum --strict -c checksums.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: preview/checksums.txt
+          create-storage-record: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lockjaw-preview
+          path: preview/
+          if-no-files-found: error
+          retention-days: 14

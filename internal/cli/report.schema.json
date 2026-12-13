@@ -42,6 +42,13 @@
         },
         "compromise_window": {
           "type": "string"
+        },
+        "gate_scope": {
+          "enum": [
+            "all",
+            "terraform"
+          ],
+          "description": "Only eligible findings fail this gate. Display filters do not change it."
         }
       },
       "required": [
@@ -163,6 +170,128 @@
         "retries",
         "duration_ms"
       ]
+    },
+    "selection": {
+      "type": "object",
+      "properties": {
+        "original_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selected_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gating": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_severity": {
+          "$ref": "#/properties/summary/properties/by_severity"
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "filter": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "string"
+              },
+              "consumer_of": {
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "terraform",
+                  "hygiene"
+                ]
+              },
+              "gating_only": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "original_count",
+        "selected_count",
+        "gating",
+        "by_severity"
+      ]
+    },
+    "dependencies": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "Direct repository references, including pins with no finding. Absent or null on legacy reports.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "repo": {
+            "$ref": "#/$defs/repo"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "enum": [
+              "unresolved",
+              "resolved",
+              "incomplete"
+            ]
+          },
+          "lock": {
+            "enum": [
+              "present",
+              "tracked",
+              "absent",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "platform",
+          "source",
+          "file",
+          "ref",
+          "repo",
+          "line",
+          "status",
+          "lock"
+        ]
+      }
     }
   },
   "required": [
@@ -384,7 +513,8 @@
           "type": "object",
           "additionalProperties": {
             "type": "string"
-          }
+          },
+          "description": "assumed=true marks a lock that could not be verified after staging. contingent=true marks an invocation blocked by a missing template input."
         },
         "evidence": {
           "type": "string"
@@ -445,6 +575,27 @@
             "reason",
             "expires"
           ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "terraform",
+            "hygiene"
+          ]
+        },
+        "display_subject": {
+          "type": "string",
+          "description": "Dependency with its observed ref. Use subject for baseline matching."
+        },
+        "assumed": {
+          "type": "boolean",
+          "description": "Staging prevents verification of the effective lock."
+        },
+        "contingent": {
+          "type": "boolean",
+          "description": "Execution depends on a missing required template input."
         }
       },
       "required": [

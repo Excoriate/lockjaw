@@ -8,39 +8,49 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Keep a finding on a single line. Never truncate a path that someone may
-// paste into a ticket or an editor.
-func compact(r model.Report) string {
+// Copyable rows retain their identity even when a filter hides a second
+// project with the same repository name. Padding is bounded, data is not.
+func compact(r model.Report, rowsOnly bool) string {
 	var b strings.Builder
-	// Use a short name only when it identifies a single repository.
-	names := make(map[string]string)
+	width, fileWidth := len("REPOSITORY"), len("FILE:LINE")
 	for _, f := range r.Findings {
-		name := f.Repo.Name
-		key := f.Repo.Key()
-		if previous, ok := names[name]; ok && previous != key {
-			key = ""
+		width = max(width, min(48, ansi.StringWidth(Text(f.Repo.Label()))))
+		fileWidth = max(fileWidth, min(48, ansi.StringWidth(location(f.Path, f.Line))))
+	}
+	pad := func(s string, n int) string {
+		return s + strings.Repeat(" ", max(0, n-ansi.StringWidth(s)))
+	}
+	row := func(level, rule, repo, file, subject string) {
+		fmt.Fprintf(&b, "%-6s  %-12s  %s  %s  %s\n", Text(level), Text(rule), pad(Text(repo), width), pad(file, fileWidth), Text(subject))
+	}
+	if !rowsOnly {
+		row("LEVEL", "RULE", "REPOSITORY", "FILE:LINE", "SUBJECT")
+	}
+	for _, f := range r.Findings {
+		subject := Subject(f)
+		if reason := Reason(f); reason != "" {
+			subject += "  ·  " + reason
 		}
-		names[name] = key
-	}
-	label := func(repo model.Repo) string {
-		if repo.Name == "" || names[repo.Name] == "" {
-			return repo.Label()
+		if via := f.Exposure["consumed"]; via != "" {
+			subject += "  via " + via
 		}
-		return repo.Name
+		if f.Exposure["assumed"] == "true" {
+			subject += "  [assumed]"
+		}
+		row(f.Severity, f.Rule, f.Repo.Label(), location(f.Path, f.Line), subject)
 	}
-	width := len("REPOSITORY")
-	for _, f := range r.Findings {
-		width = max(width, min(48, ansi.StringWidth(Text(label(f.Repo)))))
-	}
-	row := func(level, rule, repo, path string) {
-		clean := Text(repo)
-		fmt.Fprintf(&b, "%-6s  %-12s  %s%s  %s\n", Text(level), Text(rule), clean, strings.Repeat(" ", max(0, width-ansi.StringWidth(clean))), Text(path))
-	}
-	row("LEVEL", "RULE", "REPOSITORY", "FILE:LINE")
-	for _, f := range r.Findings {
-		row(f.Severity, f.Rule, label(f.Repo), location(f.Path, f.Line))
+	if rowsOnly {
+		return b.String()
 	}
 	fmt.Fprintf(&b, "\nShowing %d of %d findings.\n", len(r.Findings), total(r.Summary))
 	b.WriteString(Summary(r))
 	return b.String()
+}
+
+// Keep the raw dependency identity stable for baselines and suppressions.
+func Subject(f model.Finding) string {
+	if ref := f.Exposure["ref"]; f.Rule == "LJ-MOD-001" && ref != "" {
+		return f.Subject + "?ref=" + ref
+	}
+	return f.Subject
 }

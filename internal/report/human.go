@@ -16,34 +16,30 @@ func Summary(r model.Report) string {
 	if !r.Summary.CoverageComplete {
 		state = "incomplete"
 	}
-	reads := map[string]int{}
-	gaps, discovery := 0, 0
+	n := Coverage(r)
 	var bases []string
 	for _, t := range r.Targets {
-		if t.Discovery != "complete" {
-			discovery++
-		}
 		if t.InventoryBasis != "" && !slices.Contains(bases, t.InventoryBasis) {
 			bases = append(bases, t.InventoryBasis)
 		}
 	}
-	for _, c := range r.Coverage {
-		reads[c.Read]++
-		if c.Analysis == "incomplete" {
-			gaps++
-		}
-	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "%d HIGH  ·  %d MEDIUM  ·  %d LOW  ·  %d INFO\n", by["HIGH"], by["MEDIUM"], by["LOW"], by["INFO"])
-	fmt.Fprintf(&out, "Coverage %s  ·  %d judged  ·  %d partial  ·  %d skipped  ·  %d failed\n", state, reads["complete"]+reads["partial"], reads["partial"], reads["skipped"], reads["failed"])
-	if discovery > 0 {
-		fmt.Fprintf(&out, "Incomplete discovery  ·  %d of %d targets\n", discovery, len(r.Targets))
+	fmt.Fprintf(&out, "Coverage %s  ·  %d judged  ·  %d partial  ·  %d skipped  ·  %d failed\n", state, n.Complete+n.Partial, n.Partial, n.Skipped, n.Failed)
+	if n.DiscoveryIncomplete > 0 {
+		fmt.Fprintf(&out, "Incomplete discovery  ·  %d of %d targets\n", n.DiscoveryIncomplete, len(r.Targets))
 	}
-	if gaps > 0 {
-		fmt.Fprintf(&out, "Incomplete analysis   ·  %d of %d repositories\n", gaps, reads["complete"]+reads["partial"])
+	if n.AnalysisIncomplete > 0 {
+		fmt.Fprintf(&out, "Incomplete analysis   ·  %d of %d repositories\n", n.AnalysisIncomplete, n.Complete+n.Partial)
 	}
 	if len(bases) > 0 {
 		fmt.Fprintf(&out, "Inventory  %s\n", Text(strings.Join(bases, ", ")))
+	}
+	if r.Selection != nil && r.Summary.Gating > r.Selection.Gating {
+		fmt.Fprintf(&out, "Hidden by filters  ·  %d gating findings outside this selection\n", r.Summary.Gating-r.Selection.Gating)
+	}
+	if r.Options.GateScope == "terraform" {
+		out.WriteString("Gate scope  Terraform only  ·  coverage includes every source\n")
 	}
 	fmt.Fprintf(&out, "Gate %s  ·  %d gating  ·  exit %d\n", Text(r.Summary.Gate), r.Summary.Gating, r.Summary.ExitCode)
 	return out.String()
@@ -97,7 +93,11 @@ func table(r model.Report, show string) string {
 		threshold = model.Rank("high")
 	}
 	shown := 0
-	for _, f := range r.Findings {
+	pairs := pairedChecks(r.Findings)
+	for i, f := range r.Findings {
+		if _, ok := pairs[i]; ok && f.Rule == "LJ-IMG-001" {
+			continue
+		}
 		if model.Rank(f.Severity) < threshold {
 			continue
 		}
@@ -111,7 +111,13 @@ func table(r model.Report, show string) string {
 		}
 		row(fmt.Sprintf("%-6s  ", tag), Text(repo)+"  ·  "+location(f.Path, f.Line))
 		row("        ", Text(f.Rule)+"  "+Title(f)+"  ["+labels(f)+"]")
-		row("        Subject    ", Text(f.Subject))
+		if peer, ok := pairs[i]; ok {
+			img := r.Findings[peer]
+			row("        Same fix   ", img.Rule+" "+Text(img.Severity)+" · "+location(img.Path, img.Line)+" · "+Text(Subject(img))+" ["+labels(img)+"]")
+			shown++
+		}
+		row("        Subject    ", Text(Subject(f)))
+		row("        Grade      ", Reason(f))
 		row("        Evidence   ", Text(f.Evidence))
 		if exposure := factPairs(f); len(exposure) > 0 {
 			prefix := "        Exposure   "
@@ -231,10 +237,13 @@ func markdown(r model.Report) string {
 	for _, key := range keys {
 		fmt.Fprintf(&out, "\n## %s\n", span(groups[key][0].Repo.Label()))
 		for _, f := range groups[key] {
-			fmt.Fprintf(&out, "\n### %s · %s · %s\n\n", span(f.Severity), span(f.Rule), span(f.Name))
-			fmt.Fprintf(&out, "- **Location** %s\n- **Subject** %s\n- **Status** %s\n", span(location(f.Path, f.Line)), span(f.Subject), span(labels(f)))
+			fmt.Fprintf(&out, "\n### %s · %s · %s\n\n", span(f.Severity), span(f.Rule), span(Title(f)))
+			fmt.Fprintf(&out, "- **Location** %s\n- **Subject** %s\n- **Status** %s\n", span(location(f.Path, f.Line)), span(Subject(f)), span(labels(f)))
 			if f.Suppression != nil {
 				fmt.Fprintf(&out, "- **Policy** %s\n", span(acceptance(f.Suppression)))
+			}
+			if reason := Reason(f); reason != "" {
+				fmt.Fprintf(&out, "- **Grade** %s\n", span(reason))
 			}
 			if exposure := strings.Join(factPairs(f), "  ·  "); exposure != "" {
 				fmt.Fprintf(&out, "- **Exposure** %s\n", span(exposure))

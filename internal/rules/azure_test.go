@@ -75,7 +75,10 @@ func TestAzureContainerResource(t *testing.T) {
 			if tc.pinned || tc.command == "echo hello" {
 				result(t, f, nil, "CORE-004")
 			} else {
-				result(t, f, nil, "CORE-004", "HIGH")
+				source := result(t, f, nil, "CORE-004", "HIGH")[0]
+				if source.Exposure["install"] != "job container without a verified tool pin" {
+					t.Fatalf("misidentified container source: %+v", source)
+				}
 			}
 		})
 	}

@@ -57,7 +57,6 @@ func Assess(f extract.Facts, idx Index) ([]model.Finding, []model.Gap, []Selecti
 // two witnesses for the same job exposure. Grade both before retaining the
 // strongest witness and recording every distinct invocation on that row.
 func bySubject(all []model.Finding) []model.Finding {
-	slices.SortStableFunc(all, model.Compare)
 	seen := map[[3]string]int{}
 	witnesses := map[int][]string{}
 	result := all[:0]
@@ -73,17 +72,43 @@ func bySubject(all []model.Finding) []model.Finding {
 			witnesses[i] = append(witnesses[i], witness(result[i]))
 		}
 		witnesses[i] = append(witnesses[i], witness(f))
+		previous := result[i].Exposure
+		if strongerWitness(f, result[i]) {
+			result[i] = f
+		}
+		// One invocation identity can have several witnesses. A link to one
+		// image would misrepresent them if different runners supplied the CLI.
+		if f.Rule == "LJ-CORE-004" && (previous["job_image"] != f.Exposure["job_image"] || previous["image_site"] != f.Exposure["image_site"]) {
+			delete(result[i].Exposure, "job_image")
+			delete(result[i].Exposure, "image_site")
+		}
 	}
 	for i, where := range witnesses {
 		slices.Sort(where)
 		result[i].Exposure["observations"] = strings.Join(slices.Compact(where), " · ")
 	}
+	slices.SortStableFunc(result, model.Compare)
 	return result
+}
+
+func strongerWitness(a, b model.Finding) bool {
+	if a.Severity == b.Severity {
+		if a.Exposure["execution"] != b.Exposure["execution"] {
+			return a.Exposure["execution"] != ""
+		}
+		// Prefer a runnable invocation and then a known lock state.
+		for _, k := range []string{"contingent", "assumed"} {
+			if a.Exposure[k] != b.Exposure[k] {
+				return b.Exposure[k] == "true"
+			}
+		}
+	}
+	return model.Compare(a, b) < 0
 }
 
 func witness(f model.Finding) string {
 	s := strconv.Itoa(f.Line) + " " + f.Severity
-	for _, k := range []string{"consumed", "command", "readonly", "install", "directory", "job", "verification", "reference"} {
+	for _, k := range []string{"consumed", "command", "readonly", "install", "tool", "job_image", "image_site", "directory", "job", "verification", "execution", "reference", "ref", "commit", "lock", "assumed", "contingent", "missing_input"} {
 		if value := f.Exposure[k]; value != "" {
 			s += " " + k + "=" + value
 		}
@@ -206,8 +231,8 @@ func imageTool(img string) string {
 	return ""
 }
 
-// A job container is assessed after binding its inputs. Services and other
-// images still require a check, including inside a consumed workflow.
+// Job containers and services are assessed after binding their inputs.
+// The generic YAML walk may have recorded the same image before binding.
 func jobImage(p extract.Pipeline, v extract.Value) bool {
 	for _, resource := range p.Containers {
 		if resource == v {
@@ -216,7 +241,7 @@ func jobImage(p extract.Pipeline, v extract.Value) bool {
 	}
 	for _, job := range p.Jobs {
 		for _, step := range job.Steps {
-			if step.Kind == "image" && step.Name == v.Value && step.Line == v.Line {
+			if (step.Kind == "image" || step.Kind == "service") && step.Name == v.Value && step.Line == v.Line {
 				return true
 			}
 		}
@@ -235,8 +260,17 @@ func (j *judgment) images(root bool) {
 	}
 }
 
+func imageSubject(img string) (name, tag string) {
+	_, tag, _ = strings.Cut(path.Base(img), ":")
+	name = strings.TrimSuffix(img, ":"+tag)
+	if strings.ContainsAny(name, "@?= ") {
+		name = "container"
+	}
+	return name, tag
+}
+
 func (j *judgment) image(at extract.At, img, scope string, runs bool) {
-	if unresolved(img) {
+	if img == "" || unresolved(img) {
 		j.gap(at, "image", "container image depends on an unresolved variable")
 		return
 	}
@@ -253,7 +287,7 @@ func (j *judgment) image(at extract.At, img, scope string, runs bool) {
 		j.gap(at, "image", "unrecognized image digest")
 		return
 	}
-	_, tag, _ := strings.Cut(last, ":")
+	name, tag := imageSubject(img)
 	floating := tag == "" || tag == "latest"
 	id, level := "IMG-001", "MEDIUM"
 	category := "Terraform"
@@ -276,10 +310,6 @@ func (j *judgment) image(at extract.At, img, scope string, runs bool) {
 		category, level = "pipeline", "HIGH"
 	default:
 		id, level, category = "IMG-002", "LOW", "pipeline"
-	}
-	name := strings.TrimSuffix(img, ":"+tag)
-	if strings.ContainsAny(name, "@?= ") {
-		name = "container"
 	}
 	j.add(id, level, at, name, category+" image lacks a pinned digest", map[string]string{"category": category, "tagged": strconv.FormatBool(tag != ""), "latest": strconv.FormatBool(tag == "latest")})
 }

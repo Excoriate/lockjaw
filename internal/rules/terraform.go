@@ -154,6 +154,21 @@ func (j *judgment) directories() bool {
 	return roots
 }
 
+// Only lock-dependent grades rely on the staging assumption.
+func (s site) describeLock(x map[string]string, d *extract.Directory, protected bool) {
+	switch {
+	case s.staged:
+		x["lock"] = "undetermined after staging"
+		x["assumed"] = "true"
+	case protected:
+		x["lock"] = "matching provider"
+	case d.Lock:
+		x["lock"] = "missing or incompatible provider entry"
+	default:
+		x["lock"] = "none"
+	}
+}
+
 func (j *judgment) provider(d *extract.Directory, p extract.Provider, s site, root, example, ignored bool) {
 	class := extract.Classify(p.Constraint)
 	protected := locked(d, p, s.staged)
@@ -167,6 +182,7 @@ func (j *judgment) provider(d *extract.Directory, p extract.Provider, s site, ro
 		j.selected = append(j.selected, sel)
 	}
 	x := s.exposure()
+	s.describeLock(x, d, protected)
 	id := "PROV-010"
 	x["scope"] = "module"
 	if root {
@@ -181,16 +197,6 @@ func (j *judgment) provider(d *extract.Directory, p extract.Provider, s site, ro
 	x["constraint"] = cmp.Or(p.Constraint, "absent")
 	if class == "INVALID" {
 		x["constraint"] = "invalid"
-	}
-	x["lock"] = "none"
-	if d.Lock {
-		x["lock"] = "missing or incompatible provider entry"
-	}
-	if protected {
-		x["lock"] = "matching provider"
-	}
-	if s.staged {
-		x["lock"] = "undetermined after staging"
 	}
 	if d.Lock && ignored {
 		x["force-added"] = "true"
@@ -246,10 +252,12 @@ func (j *judgment) root(dir string, d *extract.Directory, sites []site, example 
 	for _, s := range sites {
 		if s.ci && exposed(d, s.staged) {
 			id := "PROV-007"
-			if s.template {
+			if s.origin != nil {
 				id = "TMPL-002"
 			}
-			j.add(id, "HIGH", s.at, s.subject(), "automation can select a new HashiCorp provider in "+dir, s.exposure())
+			x := s.executionExposure()
+			s.describeLock(x, d, false)
+			j.add(id, "HIGH", s.at, s.subject(), "automation can select a new HashiCorp provider in "+dir, x)
 		}
 	}
 	required := d.Required
@@ -313,21 +321,24 @@ func (j *judgment) implicit(root string, d *extract.Directory, sites []site) {
 			if src == "" || declared[src] {
 				continue
 			}
-			level := "MEDIUM"
+			protected := true
 			s := sites[0]
 			for _, site := range sites {
 				if !locked(d, extract.Provider{Source: src, Constraint: constraint}, site.staged) {
-					level = "HIGH"
+					protected = false
 					s = site
 					break
 				}
 			}
-			x := s.exposure()
-			x["source"] = src
-			j.add("PROV-005", level, v.At, src, "root "+root+" omits "+v.Name+" used by "+v.Value, x)
-			if level == "HIGH" {
+			level := "MEDIUM"
+			if !protected {
+				level = "HIGH"
 				j.selected = append(j.selected, Selection{Publisher: publisher(src), Source: src, Constraint: constraint, Path: v.Path, Line: v.Line})
 			}
+			x := s.exposure()
+			s.describeLock(x, d, protected)
+			x["source"] = src
+			j.add("PROV-005", level, v.At, src, "root "+root+" omits "+v.Name+" used by "+v.Value, x)
 		}
 		for _, m := range child.Modules {
 			if !local(m.Source) {

@@ -96,7 +96,11 @@ func (m *screen) details(w int) []string {
 		section("FIX")
 		line(f.Fix, white, false)
 		section("EXPOSURE")
-		field("Subject", f.Subject)
+		field("Subject", report.Subject(f))
+		field("Scope", f.ReviewScope())
+		if reason := report.Reason(f); reason != "" {
+			field("Grade", reason)
+		}
 		fields := report.Exposure(f)
 		for _, k := range slices.Sorted(maps.Keys(fields)) {
 			field(k, fields[k])
@@ -161,7 +165,7 @@ func (m *screen) details(w int) []string {
 		field("Repository ID", c.Repo.ID)
 	}
 	if m.detail {
-		if file, repo := m.destinations(); repo != "" {
+		if file, repo, _ := m.destinations(); repo != "" {
 			section("WEB")
 			field("File", file)
 			field("Repository", repo)
@@ -200,21 +204,32 @@ func (m *screen) expanded(w int) []string {
 }
 
 func (m *screen) guide(w int) []string {
-	hints := [][3]string{
+	type shortcut [3]string
+	hints := []shortcut{
 		{"Navigate", "↑ ↓   j k", "Move between rows or scroll full details"},
 		{"", "pgup/down", "Move a page · home / end jump to first / last"},
 		{"", "enter", "Expand details or return to the list"},
 		{"", "c", "Switch between findings and coverage"},
 		{"Layout", "[   ]", "Narrow or widen the list in split view"},
 		{"", "tab", "Switch between full list and split view"},
-		{"Filter", "/", "Search repository, path, rule or subject"},
+		{"Filter", "/", "Search repo, path, rule, subject or fingerprint"},
 		{"", "s", "Cycle severity · all, high, medium, low, info"},
-		{"", "f", "Toggle gating findings only after the scan"},
 		{"", "r   g", "Group by repository or rule · repeat to reset"},
 		{"", "esc", "Go back or clear filters and grouping"},
-		{"Results", "o", "Open the file at the scanned revision online"},
-		{"", "O", "Open the repository online · Shift + o"},
-		{"", "e", "Export filtered findings and full coverage"},
+	}
+	if m.ready {
+		hints = append(hints,
+			shortcut{"", "f", "Toggle gating findings in this selection"},
+			shortcut{"Results", "e", "Export filtered rows and coverage to a new file"})
+	}
+	file, repo, unavailable := m.destinations()
+	if file != "" {
+		hints = append(hints, shortcut{"", "o", "Open the file at the scanned revision online"})
+	}
+	if repo != "" {
+		hints = append(hints, shortcut{"", "O", "Open the repository online · Shift + o"})
+	} else {
+		hints = append(hints, shortcut{"Web", "", unavailable})
 	}
 	rows := []string{m.label("Keyboard shortcuts", white)}
 	for y := range m.bodyHeight() + 1 {

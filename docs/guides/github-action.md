@@ -70,6 +70,7 @@ of a trusted workflow. A local scan can’t resolve remote templates.
 | --- | --- | --- |
 | `targets` | `.` | One directory or remote target per line. Spaces inside names are preserved. |
 | `fail-on` | `high` | `high`, `medium`, `low` or `none`. Choosing `none` leaves coverage checks active. |
+| `gate-scope` | `all` | Choose `terraform` to exclude general hygiene from the findings gate. All findings and coverage remain in the report. |
 | `format` | `sarif` | `sarif`, `json`, `yaml`, `csv`, `tsv`, `md`, `html`, `compact` or `table`. |
 | `baseline` | Unset | Path to a trusted baseline. Local identities include the absolute checkout path. |
 | `output` | Private file under `runner.temp` | A new file directly under `runner.temp`, such as `${{ runner.temp }}/lockjaw.sarif`. Custom paths require Python 3 and hard links. |

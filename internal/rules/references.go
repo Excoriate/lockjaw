@@ -66,6 +66,9 @@ func (j *judgment) reference(id string, r extract.Ref, at extract.At, subject st
 		level = "HIGH"
 	}
 	x := map[string]string{"reference": k}
+	if safeRef.MatchString(r.Raw) {
+		x["ref"] = r.Raw
+	}
 	if runs {
 		x["execution"] = "Terraform"
 		if id == "TMPL-007" {
@@ -158,11 +161,14 @@ func (j *judgment) include(from *extract.Facts, s extract.Step, c context, args 
 			c.env = nil
 			c.dir = ""
 		} else if s.Conditional {
-			c.runner = &runner{installs: maps.Clone(c.runner.installs), stage: c.runner.stage}
+			c.runner = &runner{installs: maps.Clone(c.runner.installs), stage: c.runner.stage, container: c.runner.container}
 		}
 		if external {
 			c.caller = at
-			c.reference = subject
+			c.origin = &templateSource{subject: subject, repo: target.Repo.Display(), commit: target.Commit}
+			if safeRef.MatchString(r.Raw) {
+				c.origin.ref = r.Raw
+			}
 		}
 		if _, ok := target.Pipelines[file]; !ok && !external {
 			j.gap(at, "reference", "local template is absent")

@@ -3,6 +3,7 @@ package target
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Excoriate/lockjaw/internal/model"
@@ -83,5 +84,65 @@ func TestSelection(t *testing.T) {
 	c.Disabled = true
 	if _, why := (Filters{}).Select(scope, c); why != "disabled" {
 		t.Fatal(why)
+	}
+}
+
+func TestExpandValidatesLocalTargetsBeforeDeduplication(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "targets")
+	missing := filepath.Join(dir, "missing")
+	if err := os.WriteFile(file, []byte("gh:team\n"+missing+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{
+		missing, file, "@" + file, missing + string(filepath.Separator) + "..",
+		dir + "\u200b", dir + "\ufeff", dir + "\u2060",
+	} {
+		got, err := Expand([]string{dir, raw})
+		if err == nil || got != nil || !strings.Contains(err.Error(), "local target") {
+			t.Errorf("Expand(%q, %q) = %v, %v", dir, raw, got, err)
+		}
+	}
+	empty := t.TempDir()
+	got, err := Expand([]string{empty, empty + string(filepath.Separator) + "."})
+	if err != nil || len(got) != 1 || got[0].Directory != empty {
+		t.Fatalf("empty directory with duplicate spelling: %v, %v", got, err)
+	}
+}
+
+func TestExpandDoesNotRedirectThroughSymlinkParent(t *testing.T) {
+	dir := t.TempDir()
+	tree := filepath.Join(dir, "nested", "tree")
+	if err := os.MkdirAll(tree, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(tree, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	got, err := Expand([]string{link})
+	if err != nil || len(got) != 1 || got[0].Directory != link {
+		t.Fatalf("explicit directory link: %v, %v", got, err)
+	}
+	// Join would erase the parent component before the test reached Expand.
+	raw := link + string(filepath.Separator) + ".."
+	requested, err := os.Stat(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleaned, err := os.Stat(filepath.Clean(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(requested, cleaned) {
+		if got, err := Expand([]string{raw}); err == nil || got != nil {
+			t.Fatalf("silently scanned a different directory: %v, %v", got, err)
+		}
+	}
+	if err := os.Remove(tree); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Expand([]string{link}); err == nil || got != nil {
+		t.Fatalf("accepted a dangling root: %v, %v", got, err)
 	}
 }

@@ -191,6 +191,143 @@ class Lockjaw(unittest.TestCase):
                          ["--html", "test.html", "-o", "other"]):
             self.call(2, "scan", HARBOR, *conflict)
 
+    def test_local_target_validation_precedes_partial_and_remote_access(self):
+        for root in [self.work / "absent", self.work / "absent" / ".."]:
+            for args in [[], ["--allow-partial"]]:
+                result = self.call(2, "scan", "gh:example", root, *args, "-f", "json")
+                self.assertIn(b"local target", result.stderr)
+                self.assertNotIn(b"authentication", result.stderr)
+        self.assertEqual(self.scan(0, self.work, "--allow-partial")["findings"], [])
+
+    def test_scope_and_gate_are_independent(self):
+        pipeline = self.work / "azure-pipelines.yml"
+        pipeline.write_text("container: mcr.microsoft.com/powershell:latest\nsteps: []\n")
+        full = self.scan(1, self.work)
+        self.assertEqual(full["findings"][0]["title"], "Floating pipeline image")
+        self.assertEqual(full["findings"][0]["scope"], "hygiene")
+        self.assertNotIn("tf-image", full["findings"][0]["name"])
+        filtered = self.scan(1, self.work, "--scope", "terraform")
+        self.assertEqual(filtered["summary"], full["summary"])
+        self.assertEqual(filtered["findings"], [])
+        self.assertIn(b"1 gating", self.call(1, "scan", self.work, "--scope", "terraform", "--plain").stdout)
+        scoped = self.scan(0, self.work, "--gate-scope", "terraform")
+        self.assertEqual(scoped["findings"][0]["disposition"], "reported")
+        saved = self.home / "scoped.json"
+        saved.write_text(json.dumps(scoped))
+        self.assertIn(b"Terraform only", self.call(0, "view", saved, "--plain").stdout)
+        self.call(2, "view", saved, "--gate-scope", "all")
+        self.call(2, "scan", self.work, "--gate-scope", "typo")
+        pipeline.write_text("container: hashicorp/terraform:1.10.3\nsteps:\n- script: terraform version\n- script: terraform plan\n")
+        actual = self.scan(1, self.work, "--gate-scope", "terraform")
+        observed = {f["rule"]: f for f in actual["findings"]}
+        self.assertEqual(observed["LJ-CORE-004"]["severity"], "HIGH")
+        self.assertEqual(observed["LJ-IMG-001"]["severity"], "MEDIUM")
+        self.assertIn(b"Same fix", self.call(1, "scan", self.work, "--no-tui").stdout)
+        (self.work / "unparsed.tf").write_text("unfinished {")
+        self.scan(4, self.work, "--gate-scope", "terraform")
+
+    def test_offline_review_commands(self):
+        path = self.save_harbor()
+        for cmd in ("consumers", "diff", "tickets", "fix", "scan"):
+            screen = self.call(0, cmd, "--help").stdout
+            self.assertTrue(screen.startswith(f"lockjaw {cmd} ".encode()), cmd)
+        for word in ("assumed", "contingent", "judged", "credential-visible", "partial", "discovery"):
+            self.assertGreater(len(self.call(0, "explain", word).stdout), 40)
+        doc = self.call(1, "tickets", path, "--gating", "--owner", "Platform").stdout
+        self.assertIn(b"Platform", doc)
+        self.assertIn(b"### Verify", doc)
+        steps = self.call(1, "fix", path, "--dry-run", "--platform", "linux_amd64").stdout
+        self.assertIn(b"providers lock -platform=linux_amd64", steps)
+        self.assertIn(b"!.terraform.lock.hcl", steps)
+        self.call(2, "fix", path)
+        self.call(2, "fix", path, "--dry-run", "--platform", "linux_x;bad")
+        self.call(2, "diff", path, path, "-o", path)
+        self.assertIn(b"unchanged", self.call(1, "diff", path, path).stdout.lower())
+        diff = json.loads(self.call(1, "diff", path, path, "-f", "json").stdout)
+        self.assertEqual(diff["counts"]["unchanged"], len(json.loads(path.read_bytes())["findings"]))
+        legacy = json.loads(path.read_bytes())
+        del legacy["dependencies"]
+        path.write_text(json.dumps(legacy))
+        self.call(2, "consumers", path, "--of", "team/shared")
+        self.call(1, "view", path, "--plain")
+        self.call(2, "consumers", path, "--of", "team/shared", "--limit", "0")
+
+    def test_rows_scope_and_help(self):
+        path = self.save_harbor()
+        rows = self.call(1, "view", path, "--plain", "--gating", "--rows-only").stdout
+        self.assertEqual(len(rows.splitlines()), 6)
+        for fmt, delim in (("csv", ","), ("tsv", "\t")):
+            out = self.call(1, "view", path, "--rows-only", "--gating", "-f", fmt).stdout
+            self.assertEqual(len(out.splitlines()), 6)
+            full = self.call(1, "view", path, "--gating", "-f", fmt).stdout
+            header = full.decode().splitlines()[0].split(delim)
+            data = list(csv.DictReader(out.decode().splitlines(), fieldnames=header, delimiter=delim))
+            self.assertEqual([r["kind"] for r in data], ["finding"] * 6)
+        seen = []
+        for scope in ("terraform", "hygiene"):
+            report = self.scan(1, HARBOR, "--scope", scope)
+            self.assertTrue(report["findings"])
+            seen.extend(f["fingerprint"] for f in report["findings"])
+        self.assertCountEqual(seen, [f["fingerprint"] for f in json.loads(path.read_bytes())["findings"]])
+        for cmd in ["baseline", "cache", "version", "rules", "explain"]:
+            self.assertIn("lockjaw " + cmd, self.call(0, cmd, "--help").stdout.decode())
+        for flags in (["--scope", "wrong"], ["--rows-only", "-f", "json"], ["--consumer-of", ""]):
+            self.call(2, "view", path, *flags)
+        catalog = json.loads(self.call(0, "rules", "--format", "json").stdout)
+        grades = {entry["id"]: entry["severity"] for entry in catalog}
+        for f in json.loads(path.read_bytes())["findings"]:
+            self.assertIn(f["severity"], grades[f["rule"]])
+
+    def test_brief_paging_filters_and_projections(self):
+        path = self.save_harbor()
+        full = json.loads(path.read_bytes())
+        brief = self.home / "brief.json"
+        self.call(1, "view", path, "--gating", "--group-by", "rule", "--limit", "2",
+                  "-f", "json", "-o", brief)
+        doc = json.loads(brief.read_bytes())
+        self.assertEqual(doc["schema"], "lockjaw/brief/v1")
+        self.assertNotIn("findings", doc)
+        self.assertEqual(doc["summary"], full["summary"])
+        self.assertEqual(doc["selection"]["gating"], 6)
+        self.assertEqual(len(doc["groups"]), 2)
+        self.assertGreater(doc["group_count"], 2)
+        self.assertEqual(doc["next_offset"], 2)
+        self.call(2, "view", brief)
+        rest = self.call(1, "view", path, "--gating", "--group-by", "rule",
+                         "--offset", "2", "-f", "json")
+        groups = doc["groups"] + json.loads(rest.stdout)["groups"]
+        self.assertEqual(sum(g["count"] for g in groups), 6)
+        self.assertEqual(len(set(g["key"] for g in groups)), doc["group_count"])
+        sample = groups[0]["sample"]
+        self.assertIn(sample["fingerprint"], {f["fingerprint"] for f in full["findings"]})
+        self.assertNotIn("evidence", sample)
+        picked = self.call(1, "view", path, "--plain", "--filter", sample["fingerprint"])
+        self.assertIn(b"Showing 1 of 11", picked.stdout)
+        self.assertEqual(self.call(1, "scan", HARBOR, "--brief").stdout,
+                         self.call(1, "view", path, "-f", "brief").stdout)
+        part = self.home / "subset.json"
+        self.call(1, "view", path, "--gating", "-f", "json", "-o", part)
+        result = self.call(1, "view", part, "--filter", "no-such-row", "-f", "json")
+        empty = json.loads(result.stdout)
+        self.assertEqual(empty["findings"], [])
+        self.assertEqual(empty["summary"], full["summary"])
+        self.assertEqual(empty["coverage"], full["coverage"])
+        sel = empty["selection"]
+        self.assertEqual(sel["original_count"], 11)
+        self.assertEqual(sel["selected_count"], 0)
+        self.assertEqual(sel["gating"], 0)
+        self.assertEqual(sel["filters"], [{"gating_only": True}, {"filter": "no-such-row"}])
+        empty["selection"]["gating"] = 1
+        part.write_text(json.dumps(empty))
+        self.call(2, "view", part, "--brief")
+        for flags in (["--limit", "0"], ["--limit", "101"], ["--offset", "-1"],
+                      ["--brief", "--plain"], ["--brief", "--open"], ["--group-by", "bogus"],
+                      ["--brief", "-f", "sarif"], ["--brief", "--show", "high"]):
+            self.call(2, "scan", HARBOR, *flags)
+        self.call(2, "baseline", "create", part, HARBOR, "--brief")
+        self.assertIn(b"view REPORT.json", self.call(0, "view", "--help").stdout)
+        self.assertIn(b"unknown rule", self.call(2, "explain", "BAD").stderr)
+
     def test_saved_repo_and_policy_cannot_disagree(self):
         path = self.save_harbor()
         data = path.read_bytes()
@@ -223,7 +360,11 @@ class Lockjaw(unittest.TestCase):
         filtered = self.home / "filtered.json"
         self.call(1, "view", path, "--filter", "no-match", "-f", "json", "-o", filtered)
         reopened = json.loads(self.call(1, "view", filtered, "-f", "json").stdout)
-        self.assertEqual(reopened, {**full, "findings": []})
+        self.assertEqual(reopened, {**full, "findings": [], "selection": {
+            "original_count": len(full["findings"]), "selected_count": 0, "gating": 0,
+            "by_severity": dict.fromkeys(full["summary"]["by_severity"], 0),
+            "filters": [{"filter": "no-match"}],
+        }})
         full["summary"].update(gating=0, exit_code=0)
         path.write_text(json.dumps(full))
         self.call(2, "view", path, "-f", "json")

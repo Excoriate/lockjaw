@@ -33,7 +33,7 @@ func (run Run) Execute(ctx context.Context) model.Report {
 	r := model.Report{
 		Schema: model.Schema, LockjawVersion: run.Version, RulesVersion: model.RulesVersion, ExtractorVersion: model.ExtractorVersion,
 		GeneratedAt: run.Now.UTC().Format(time.RFC3339), Options: run.Policy.Options,
-		Targets: inv.Targets, Coverage: inv.Rows, Findings: []model.Finding{},
+		Targets: inv.Targets, Coverage: inv.Rows, Findings: []model.Finding{}, Dependencies: []model.Dependency{},
 		Summary: model.Summary{Gate: run.Policy.Options.FailOn, BySeverity: map[string]int{"HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0}},
 	}
 	known := map[string]bool{}
@@ -47,6 +47,7 @@ func (run Run) Execute(ctx context.Context) model.Report {
 		if v.facts == nil {
 			continue
 		}
+		r.Dependencies = append(r.Dependencies, dependencies(v, idx)...)
 		findings, gaps, inputs := rules.Assess(*v.facts, idx)
 		if run.Registry != nil {
 			more, missing := run.Registry.Evaluate(ctx, v.coverage.Repo, inputs)

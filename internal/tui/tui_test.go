@@ -141,7 +141,7 @@ func TestExportMatchesCLIAndRecoversFromErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := report.Render(report.Filter(sample(), "", "container", ""), format, "all")
+		want, err := report.Render(report.Filter(sample(), model.Filter{Text: "container"}), format, "all")
 		if err != nil || !bytes.Equal(got, want) || r.Summary.ExitCode != 4 || len(r.Coverage) != 3 {
 			t.Fatal("export and CLI differ")
 		}
@@ -452,6 +452,7 @@ func TestGatingFilterAndExport(t *testing.T) {
 	key(m, tea.KeyEnter)
 	want := r
 	want.Findings = []model.Finding{r.Findings[0], r.Findings[4], r.Findings[5]}
+	want.Selection = &model.Selection{Original: 6, Selected: 3, Gating: 3, BySeverity: map[string]int{"HIGH": 3, "MEDIUM": 0, "LOW": 0, "INFO": 0}, Filters: []model.Filter{{GatingOnly: true}}}
 	if !reflect.DeepEqual(exported, want) || !reflect.DeepEqual(m.result, r) || len(r.Findings) != 6 {
 		t.Fatal("filter changed coverage, disposition, export order or decision")
 	}

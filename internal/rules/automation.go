@@ -12,12 +12,18 @@ import (
 	"github.com/Excoriate/lockjaw/internal/extract"
 )
 
+// The declared entry point identifies a baseline subject. The command can
+// live in a different file included locally at the same revision.
+type templateSource struct {
+	subject, repo, ref, commit string
+}
+
 type site struct {
-	consumed                               extract.At
-	reference                              string
-	at                                     extract.At
-	dir, job, source, command              string
-	pinned, readonly, staged, template, ci bool
+	at, consumed                                 extract.At
+	origin                                       *templateSource
+	dir, job, source, command                    string
+	pinned, readonly, staged, missingVersion, ci bool
+	container                                    bool
 }
 type install struct {
 	source string
@@ -27,26 +33,29 @@ type install struct {
 // Installation and staging flow forward only through inline steps of the same
 // job. A named job or reusable workflow always gets a fresh runner.
 type runner struct {
-	installs map[string]install
-	stage    string
+	container *containerBinding
+	installs  map[string]install
+	stage     string
 }
 
 // An Azure job template can use a container declared by its caller. Bind
 // the image in the declaring pipeline and grade it once after all its jobs.
 type containerBinding struct {
+	at    extract.At
 	image string
 	runs  bool
 }
 
 type context struct {
-	containers map[string]*containerBinding
-	reference  string
-	job, dir   string
-	env        map[string]string
-	runner     *runner
-	caller     extract.At
-	include    extract.At
-	chain      []string
+	missingVersion bool
+	containers     map[string]*containerBinding
+	origin         *templateSource
+	job, dir       string
+	env            map[string]string
+	runner         *runner
+	caller         extract.At
+	include        extract.At
+	chain          []string
 }
 
 func (j *judgment) automation() {
@@ -122,8 +131,8 @@ func (j *judgment) pipeline(f *extract.Facts, file string, ctx context, args map
 	for k, v := range params {
 		if a, ok := args[k]; ok {
 			v = a
-		}
-		if v == extract.Required && p.ADO && strings.EqualFold(k, "terraformVersion") && ctx.include.Path != "" {
+		} else if v == extract.Required && p.ADO && strings.EqualFold(k, "terraformVersion") && ctx.include.Path != "" {
+			ctx.missingVersion = true
 			j.add("CORE-009", "MEDIUM", ctx.include, ctx.job+"/"+cmp.Or(ctx.dir, "."), "template requires terraformVersion without a default", nil)
 		}
 		env["parameters."+k] = v
@@ -147,7 +156,7 @@ func (j *judgment) pipeline(f *extract.Facts, file string, ctx context, args map
 		ctx.containers = make(map[string]*containerBinding, len(inherited)+len(p.Containers))
 		maps.Copy(ctx.containers, inherited)
 		for alias, resource := range p.Containers {
-			ctx.containers[alias] = &containerBinding{image: expand(resource.Value, env)}
+			ctx.containers[alias] = &containerBinding{at: location(ctx, resource.At), image: expand(resource.Value, env)}
 		}
 	}
 	for _, job := range p.Jobs {
@@ -163,9 +172,7 @@ func (j *judgment) pipeline(f *extract.Facts, file string, ctx context, args map
 		c.env = maps.Clone(env)
 		j.variables(f, c, c.env, job.VariableFiles)
 		maps.Copy(c.env, job.Env)
-		start := len(j.sites)
-		var image *extract.Step
-		var resource *containerBinding
+		var directImage *containerBinding
 		for i := range job.Steps {
 			s := job.Steps[i]
 			enabled, unknown := j.enabled(s.Guards, c.env, c)
@@ -186,19 +193,26 @@ func (j *judgment) pipeline(f *extract.Facts, file string, ctx context, args map
 				s.Dir = path.Join(c.dir, s.Dir)
 			}
 			switch s.Kind {
+			case "service":
+				name := expand(s.Name, vars)
+				// Azure grades a named resource once at its declaration.
+				if !p.ADO || c.containers[name] == nil {
+					j.image(at, name, "pipeline", false)
+				}
 			case "container":
-				s.Name = expand(s.Name, vars)
-				j.command(s, at)
+				j.image(at, expand(s.Name, vars), "pipeline", false)
 			case "checkout":
 				j.checkout(s.Ref, at)
 			case "image":
-				s.Name = expand(s.Name, vars)
-				if resource = c.containers[s.Name]; resource != nil {
-					s.Name = resource.image
+				name := expand(s.Name, vars)
+				binding := c.containers[name]
+				if binding == nil {
+					directImage = &containerBinding{at: at, image: name}
+					binding = directImage
 				}
-				image = &s
-				if digest.MatchString(s.Name) {
-					tool := cmp.Or(imageTool(s.Name), "*")
+				c.runner.container = binding
+				if digest.MatchString(binding.image) {
+					tool := cmp.Or(imageTool(binding.image), "*")
 					c.runner.installs[tool] = install{"pinned image", true}
 				}
 			case "include":
@@ -212,7 +226,7 @@ func (j *judgment) pipeline(f *extract.Facts, file string, ctx context, args map
 			case "staging":
 				c.runner.stage = at.Path + ":" + strconv.Itoa(at.Line)
 			case "run":
-				j.run(at, s, c, vars, p.ADO)
+				j.run(at, s, c, vars, p)
 			case "precommit":
 				j.precommit(at, c)
 			default:
@@ -222,15 +236,13 @@ func (j *judgment) pipeline(f *extract.Facts, file string, ctx context, args map
 				}
 			}
 		}
-		if resource != nil {
-			resource.runs = resource.runs || len(j.sites) > start
-		} else if image != nil {
-			j.image(location(c, image.At), image.Name, "pipeline", len(j.sites) > start)
+		if directImage != nil {
+			j.image(directImage.at, directImage.image, "pipeline", directImage.runs)
 		}
 	}
 	for _, alias := range slices.Sorted(maps.Keys(p.Containers)) {
 		resource := ctx.containers[alias]
-		j.image(location(ctx, p.Containers[alias].At), resource.image, "pipeline", resource.runs)
+		j.image(resource.at, resource.image, "pipeline", resource.runs)
 	}
 }
 
@@ -243,7 +255,9 @@ func location(c context, at extract.At) extract.At {
 
 var variable = regexp.MustCompile(`\$\(\s*([\w.-]+)\s*\)|\$\{\{\s*([\w.-]+)\s*\}\}|\$\{([\w.-]+)\}|\$([\w.]+)`)
 
-func unresolved(s string) bool { return strings.ContainsAny(s, "$\x60") || strings.Contains(s, "{{") }
+func unresolved(s string) bool {
+	return strings.ContainsAny(s, "$\x60") || strings.Contains(s, "{{") || strings.Contains(s, extract.Required)
+}
 
 func expand(s string, env map[string]string) string {
 	if s == "" {
@@ -333,7 +347,7 @@ func (j *judgment) source(c context, tool, dir string) install {
 	return install{}
 }
 
-func (j *judgment) run(at extract.At, s extract.Step, c context, env map[string]string, ado bool) {
+func (j *judgment) run(at extract.At, s extract.Step, c context, env map[string]string, p extract.Pipeline) {
 	dir := cmp.Or(s.Dir, c.dir, ".")
 	dir = path.Clean(expand(dir, env))
 	if unresolved(dir) || strings.HasPrefix(dir, "/") || dir == ".." || strings.HasPrefix(dir, "../") {
@@ -348,7 +362,17 @@ func (j *judgment) run(at extract.At, s extract.Step, c context, env map[string]
 		j.gap(at, "lineage", "effective lock undetermined after artifact boundary at "+c.runner.stage)
 	}
 	i := j.source(c, s.Name, dir)
-	site := site{at: at, consumed: s.At, dir: dir, job: c.job, source: i.source, command: s.Version, pinned: i.pinned, template: c.caller.Path != "", reference: c.reference, staged: c.runner.stage != "", ci: true}
+	// A nested workflow may run on its own runner. Only the current runner's
+	// container is evidence for this command.
+	container := c.runner.container
+	if container != nil {
+		container.runs = true
+	}
+	site := site{
+		at: at, consumed: s.At, dir: dir, job: c.job, source: i.source, command: s.Version,
+		pinned: i.pinned, origin: c.origin, container: container != nil,
+		staged: c.runner.stage != "", missingVersion: c.missingVersion, ci: true,
+	}
 	for _, v := range strings.Fields(flags) {
 		key, value, _ := strings.Cut(strings.Trim(v, "'\""), "=")
 		if key == "-lockfile" || key == "--lockfile" {
@@ -356,50 +380,90 @@ func (j *judgment) run(at extract.At, s extract.Step, c context, env map[string]
 		}
 	}
 	j.sites = append(j.sites, site)
-	if ado && !j.ado {
+	if p.ADO && !j.ado {
 		j.add("META-003", "INFO", at, "TF_CLI_ARGS", "Azure pipeline UI and variable group values are outside this scan", nil)
 		j.ado = true
 	}
-	if s.Version == "init" && upgrade(flags) {
-		j.add("PROV-006", "HIGH", at, c.job+"/"+dir, "automation requests provider upgrades", site.exposure())
+	upgrading := s.Version == "init" && upgrade(flags)
+	if upgrading {
+		j.add("PROV-006", "HIGH", at, c.job+"/"+dir, "automation requests provider upgrades", site.executionExposure())
 	}
 	if i.source == "" {
 		id, level := "CORE-004", "HIGH"
-		if site.template {
+		x := site.executionExposure()
+		x["tool"] = s.Name
+		why := "no prior " + s.Name + " installation in this job"
+		if site.origin != nil {
 			id, level = "TMPL-006", "MEDIUM"
+		} else if container != nil && s.Name == "terraform" && container.image != "" &&
+			!unresolved(container.image) && !strings.ContainsAny(container.image, "@?= ") && !productImage(container.image) {
+			x["job_image"], _ = imageSubject(container.image)
+			x["image_site"] = container.at.Path + ":" + strconv.Itoa(container.at.Line)
+			why = "the job image has no pinned digest and no separate installation establishes the Terraform CLI version"
 		}
-		j.add(id, level, at, site.subject(), "no prior "+s.Name+" installation in this job", site.exposure())
+		j.add(id, level, at, site.subject(), why, x)
 	}
-	if s.Version == "init" && !site.readonly && !site.template {
-		var consumers []string
-		for r, res := range j.idx {
-			if r.File == s.Path && res.Facts != nil && res.Facts.Repo.Key() == j.f.Repo.Key() && res.Facts.Commit == j.f.Commit && res.Caller.Key() != j.f.Repo.Key() {
-				consumers = append(consumers, res.Caller.Label())
-			}
-		}
-		if len(consumers) > 0 {
-			slices.Sort(consumers)
-			j.add("PROV-009", "MEDIUM", at, c.job, "init can update locks for "+strings.Join(slices.Compact(consumers), ", "), site.exposure())
+	if s.Version != "init" || site.readonly || site.origin != nil {
+		return
+	}
+	if consumers := j.consumers(s.Path); len(consumers) > 0 {
+		j.add("PROV-009", "MEDIUM", at, c.job, "init can update locks for "+strings.Join(consumers, ", "), site.executionExposure())
+		return
+	}
+	// A template signature alone cannot establish cross-repository use.
+	// Explicit upgrades already have a decision independent of the caller.
+	if !upgrading && p.ADO && !p.Direct && len(p.Params) > 0 && c.include.Path == "" && j.f.Dirs[dir] == nil {
+		j.gap(at, "template", "init lacks -lockfile=readonly and has no known caller or root. Scan the consuming pipelines with this template.")
+	}
+}
+
+func (j *judgment) consumers(file string) []string {
+	var names []string
+	for r, res := range j.idx {
+		if r.File == file && res.Facts != nil && res.Facts.Repo.Key() == j.f.Repo.Key() && res.Facts.Commit == j.f.Commit && res.Caller.Key() != j.f.Repo.Key() {
+			names = append(names, res.Caller.Label())
 		}
 	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 func (s site) subject() string {
 	invocation := s.job + "/" + s.dir
-	if s.reference != "" {
-		return s.reference + " " + invocation
+	if s.origin != nil {
+		return s.origin.subject + " " + invocation
 	}
 	return invocation
 }
 
 func (s site) exposure() map[string]string {
-	x := map[string]string{"directory": s.dir, "job": s.job, "install": cmp.Or(s.source, "agent image"), "readonly": strconv.FormatBool(s.readonly), "template": strconv.FormatBool(s.template)}
+	x := map[string]string{"directory": s.dir, "job": s.job, "install": cmp.Or(s.source, "agent image"), "readonly": strconv.FormatBool(s.readonly), "template": strconv.FormatBool(s.origin != nil)}
+	if s.container && s.source == "" {
+		x["install"] = "job container without a verified tool pin"
+	}
 	if s.at.Path != "" {
 		x["site"] = s.at.Path + ":" + strconv.Itoa(s.at.Line)
 		x["command"] = s.command
-		if s.reference != "" {
-			x["consumed"] = s.reference + ":" + strconv.Itoa(s.consumed.Line)
+		if src := s.origin; src != nil {
+			file := path.Join(src.repo, s.consumed.Path)
+			if src.ref != "" {
+				file += "@" + src.ref
+				x["ref"] = src.ref
+			}
+			x["consumed"] = file + ":" + strconv.Itoa(s.consumed.Line)
+			x["commit"] = src.commit
 		}
+	}
+	return x
+}
+
+// Missing required input prevents this invocation from compiling. The
+// caller's own declarations still stand even when this invocation is blocked.
+func (s site) executionExposure() map[string]string {
+	x := s.exposure()
+	if s.missingVersion {
+		x["contingent"] = "true"
+		x["missing_input"] = "terraformVersion"
 	}
 	return x
 }

@@ -10,11 +10,9 @@ case "$dest" in
   /*) ;;
   *) fail 'LOCKJAW_BIN_DIR must be an absolute path' ;;
 esac
-ref=${LOCKJAW_REF:-main}
-if [ "$ref" != main ]; then
-  case "$ref" in *[!0-9a-f]*) fail 'LOCKJAW_REF must be main or a full commit SHA' ;; esac
-  [ "${#ref}" -eq 40 ] || fail 'LOCKJAW_REF must be main or a full commit SHA'
-fi
+ref=${LOCKJAW_REF:-}
+case "$ref" in *[!0-9a-f]*) fail 'set LOCKJAW_REF to the reviewed full commit SHA' ;; esac
+[ "${#ref}" -eq 40 ] || fail 'set LOCKJAW_REF to the reviewed full commit SHA'
 
 mkdir -p "$dest"
 target=$dest/lockjaw

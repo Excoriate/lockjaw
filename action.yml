@@ -13,6 +13,9 @@ inputs:
   fail-on:
     description: Gate on high, medium, low or none.
     default: high
+  gate-scope:
+    description: Gate all findings or only terraform. Coverage always includes all inputs.
+    default: all
   format:
     description: Report format (sarif, json, yaml, csv, tsv, md, html, compact or table).
     default: sarif
@@ -87,6 +90,7 @@ runs:
         WORK: ${{ steps.build.outputs.work }}
         TARGETS: ${{ inputs.targets }}
         FAIL_ON: ${{ inputs.fail-on }}
+        GATE_SCOPE: ${{ inputs.gate-scope }}
         FORMAT: ${{ inputs.format }}
         BASELINE: ${{ inputs.baseline }}
         OUTPUT: ${{ inputs.output }}
@@ -113,7 +117,7 @@ runs:
           exit 2
         fi
         report="$WORK/report.$FORMAT"
-        args=(scan --quiet --no-cache --no-tui --allow-partial=false --fail-on="$FAIL_ON" --format="$FORMAT" -o "$report")
+        args=(scan --quiet --no-cache --no-tui --allow-partial=false --fail-on="$FAIL_ON" --gate-scope="$GATE_SCOPE" --format="$FORMAT" -o "$report")
         if [[ -n "$BASELINE" ]]; then args+=(--baseline="$BASELINE"); fi
         args+=(--)
         while IFS= read -r target; do

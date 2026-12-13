@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -47,6 +48,8 @@ type screen struct {
 	rows                      []model.Finding
 	coverage                  []model.Coverage
 	selected, covered, scroll int
+	hiddenGates               int
+	exportRoot                string
 	ledger, detail, help      bool
 	listOnly, gating          bool
 	splitOffset               int
@@ -83,6 +86,9 @@ func (m *screen) takeFinal() bool {
 		case r := <-m.final:
 			m.result, m.ready = r, true
 			m.links = links.New(r)
+			// Quit can win the race with a refresh. Its last frame must
+			// use rows from this report, never the unfinished scan.
+			m.rebuild()
 		default:
 		}
 	}
@@ -97,7 +103,6 @@ func (m *screen) poll() tea.Cmd {
 		repo = m.coverage[m.covered].Repo.Key()
 	}
 	if m.takeFinal() {
-		m.rebuild()
 		m.focusRepo(repo)
 		if m.quitting {
 			return tea.Quit
@@ -167,11 +172,7 @@ func (m *screen) filtered() model.Report {
 	if m.prompt == "Filter" {
 		text = m.input
 	}
-	r := report.Filter(m.result, "", text, severities[m.severity])
-	if m.gating {
-		r.Findings = slices.DeleteFunc(r.Findings, func(f model.Finding) bool { return !f.Gating() })
-	}
-	return r
+	return report.Filter(m.result, model.Filter{Text: text, Severity: severities[m.severity], GatingOnly: m.gating})
 }
 
 // Display grouping never changes export order or the recorded decision.
@@ -183,6 +184,14 @@ func (m *screen) rebuild() {
 		focus = m.rows[m.selected].Fingerprint
 	}
 	m.rows = m.filtered().Findings
+	// A report may itself be a projection, including reports saved before
+	// selection metadata existed. Count the rows that are actually visible.
+	m.hiddenGates = m.result.Summary.Gating
+	for _, f := range m.rows {
+		if f.Gating() {
+			m.hiddenGates--
+		}
+	}
 	if m.group != "" || !m.ready {
 		slices.SortStableFunc(m.rows, func(a, b model.Finding) int {
 			switch m.group {
@@ -227,36 +236,45 @@ func (m *screen) position() (int, int) {
 }
 
 // Only a settled selection has a stable repository and revision.
-func (m *screen) destinations() (file, repo string) {
+func (m *screen) destinations() (file, repo, unavailable string) {
 	i, n := m.position()
+	var selectedRepo model.Repo
 	switch {
-	case !m.ready || n == 0:
-		return "", ""
+	case !m.ready:
+		return "", "", "Web links are available after the scan."
+	case n == 0:
+		return "", "", "No web link. No finding selected."
 	case !m.ledger:
-		f := m.rows[i]
-		return m.links.File(f), m.links.Repository(f.Repo)
+		selectedRepo = m.rows[i].Repo
 	case i < len(m.result.Targets):
-		return "", ""
+		return "", "", "Select a repository below the discovery rows."
 	default:
-		return "", m.links.Repository(m.coverage[i-len(m.result.Targets)].Repo)
+		selectedRepo = m.coverage[i-len(m.result.Targets)].Repo
 	}
+	if selectedRepo.Platform == "local" {
+		return "", "", "No web link for a local working tree."
+	}
+	repo = m.links.Repository(selectedRepo)
+	if repo == "" {
+		return "", "", "No web link for this repository or host."
+	}
+	if !m.ledger {
+		file = m.links.File(m.rows[i])
+	}
+	return file, repo, ""
 }
 
 type browserResult struct{ failed bool }
 
 func (m *screen) openWeb(file bool) tea.Cmd {
-	source, address := m.destinations()
+	source, address, unavailable := m.destinations()
 	switch {
-	case !m.ready:
-		m.notice = "Web links are available after the scan."
+	case unavailable != "":
+		m.notice = unavailable
 	case m.opening:
 		m.notice = "Waiting for the browser…"
-	case m.ledger && m.covered < len(m.result.Targets):
-		m.notice = "Select a repository below the discovery rows."
 	case file && m.ledger:
 		m.notice = "Press c to choose a finding, then o to open its file."
-	case address == "":
-		m.notice = "No web link here. Select a GitHub or Azure DevOps repository."
 	case file && source == "":
 		m.notice = "No link to the scanned revision. Press O to open the repository."
 	default:
@@ -380,6 +398,7 @@ func (m *screen) key(k, text string) tea.Cmd {
 			m.notice = "Export will be available when the scan finishes."
 		} else {
 			m.prompt, m.input = "Export", ""
+			m.exportRoot, _ = os.Getwd()
 		}
 	case "s", "g", "r", "f":
 		if k == "f" && !m.ready {
@@ -442,6 +461,16 @@ func (m *screen) move(key string) {
 	}
 }
 
+// The CLI resolves a relative output path in the launch directory. An
+// export from a saved scan does not inherit the report's directory.
+func (m *screen) exportFolder() string {
+	dir := filepath.Dir(m.input)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(cmp.Or(m.exportRoot, "current directory"), dir)
+	}
+	return report.Text(dir)
+}
+
 func (m *screen) edit(key, text string) {
 	switch key {
 	case "esc":
@@ -461,7 +490,7 @@ func (m *screen) edit(key, text string) {
 				m.notice = fmt.Sprintf("Export failed · %s", report.Text(err.Error()))
 				return
 			}
-			m.notice = "Saved " + m.input
+			m.notice = "Saved " + filepath.Base(m.input) + "  ·  " + m.exportFolder()
 		} else {
 			m.query = m.input
 		}

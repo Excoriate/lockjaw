@@ -90,12 +90,12 @@ func TestFilteringCannotChangeTheOutcome(t *testing.T) {
 		{"", "AcMe", "", 2}, {"", "container.YML", "LOW", 1}, {"", "Lj-MoD", "", 1}, {"", "module", "", 1},
 		{"LJ-IMG-003", "", "high", 0}, {"lj-mod-001", "docs", "", 0}, {"LJ-MOD-001", "vpc", "", 1}, {"LJ-MOD-001", "not-a-module", "", 0},
 	} {
-		got := Filter(r, tc.rule, tc.query, tc.sev)
+		got := Filter(r, model.Filter{Rule: tc.rule, Text: tc.query, Severity: tc.sev})
 		if len(got.Findings) != tc.n || !reflect.DeepEqual(got.Summary, r.Summary) || !reflect.DeepEqual(got.Coverage, r.Coverage) || !reflect.DeepEqual(got.Targets, r.Targets) {
 			t.Errorf("wrong selection or decision for %+v", tc)
 		}
 	}
-	empty := Filter(r, "", "none", "")
+	empty := Filter(r, model.Filter{Text: "none"})
 	doc := render(t, empty, "json", "all")
 	var parsed model.Report
 	if err := json.Unmarshal([]byte(doc), &parsed); err != nil || parsed.Findings == nil || parsed.Summary.ExitCode != 4 || parsed.Coverage[1].Gaps == nil {
@@ -269,7 +269,7 @@ func TestEmptyViewsHaveExplicitCollectionsAndAValidDecision(t *testing.T) {
 	if !strings.Contains(render(t, r, "table", "all"), "Coverage complete") {
 		t.Fatal("empty table hid coverage")
 	}
-	r = Filter(fixture(), "", "none", "")
+	r = Filter(fixture(), model.Filter{Text: "none"})
 	if !strings.Contains(render(t, r, "md", "all"), "Showing 0 of 2 findings") {
 		t.Fatal("filtered Markdown could be mistaken for an empty scan")
 	}
@@ -297,7 +297,7 @@ func TestCompactKeepsDuplicateNamesQualified(t *testing.T) {
 	b := a
 	b.Repo.Project = "another"
 	r.Findings = []model.Finding{a, b, a}
-	text := compact(r)
+	text := compact(r, false)
 	if strings.Count(text, a.Repo.Label()) != 2 || strings.Count(text, b.Repo.Label()) != 1 || !strings.Contains(text, "prod/main file#1.tf:9") {
 		t.Fatal(text)
 	}

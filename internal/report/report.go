@@ -16,24 +16,6 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Filter restricts the finding rows. Coverage and the decision always describe
-// the entire scan. The returned slice may be reordered without editing r.
-func Filter(r model.Report, rule, text, severity string) model.Report {
-	text = strings.ToLower(text)
-	rows := make([]model.Finding, 0, len(r.Findings))
-	for _, f := range r.Findings {
-		if rule != "" && !strings.EqualFold(rule, f.Rule) || severity != "" && !strings.EqualFold(severity, f.Severity) {
-			continue
-		}
-		if text != "" && !strings.Contains(strings.ToLower(f.Repo.Label()+"\n"+f.Path+"\n"+f.Rule+"\n"+f.Name+"\n"+f.Subject+"\n"+Title(f)), text) {
-			continue
-		}
-		rows = append(rows, f)
-	}
-	r.Findings = rows
-	return r
-}
-
 // Text keeps untrusted paths, evidence and labels on one terminal line.
 // In particular an escape or bidi override must never affect its neighbours.
 func Text(s string) string {
@@ -66,9 +48,14 @@ func Render(r model.Report, format, show string) ([]byte, error) {
 			r.Coverage[i].Gaps = []model.Gap{}
 		}
 	}
-	if slices.ContainsFunc(r.Findings, func(f model.Finding) bool { return f.Exposure == nil }) {
+	if format == "json" || format == "yaml" || slices.ContainsFunc(r.Findings, func(f model.Finding) bool { return f.Exposure == nil }) {
 		r.Findings = slices.Clone(r.Findings)
 		for i, f := range r.Findings {
+			r.Findings[i].Assumed = f.Exposure["assumed"] == "true"
+			r.Findings[i].Contingent = f.Exposure["contingent"] == "true"
+			r.Findings[i].Title = Title(f)
+			r.Findings[i].Scope = f.ReviewScope()
+			r.Findings[i].DisplaySubject = Subject(f)
 			if f.Exposure == nil {
 				r.Findings[i].Exposure = map[string]string{}
 			}
@@ -80,11 +67,11 @@ func Render(r model.Report, format, show string) ([]byte, error) {
 	case "table":
 		return []byte(table(r, show)), nil
 	case "compact":
-		return []byte(compact(r)), nil
+		return []byte(compact(r, false)), nil
 	case "md":
 		return []byte(markdown(r)), nil
 	case "csv", "tsv":
-		return delimited(r, format)
+		return delimited(r, format, false)
 	case "html":
 		if err := page.Execute(&buf, web(r)); err != nil {
 			return nil, err
@@ -126,6 +113,14 @@ func Render(r model.Report, format, show string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Rows omits the coverage ledger for ticket and spreadsheet imports.
+func Rows(r model.Report, format string) ([]byte, error) {
+	if format == "compact" {
+		return []byte(compact(r, true)), nil
+	}
+	return delimited(r, format, true)
+}
+
 func blockStyle(n *yaml.Node) {
 	if n.Kind != yaml.ScalarNode {
 		n.Style = 0
@@ -143,6 +138,9 @@ var page = template.Must(template.New("report").Funcs(template.FuncMap{
 	"link":       sourceLink,
 	"hash":       contentHash,
 	"title":      Title,
+	"scope":      model.Finding.ReviewScope,
+	"subject":    Subject,
+	"grade":      Reason,
 	"where":      location,
 	"total":      total,
 	"severity":   func(s string) string { return strings.ToUpper(Text(s)) },
@@ -192,6 +190,12 @@ func labels(f model.Finding) string {
 	items := []string{Text(f.Disposition)}
 	if f.Preview {
 		items = append(items, "preview")
+	}
+	if f.Exposure["assumed"] == "true" {
+		items = append(items, "assumed")
+	}
+	if f.Exposure["contingent"] == "true" {
+		items = append(items, "contingent")
 	}
 	if f.Partial {
 		items = append(items, "partial read")

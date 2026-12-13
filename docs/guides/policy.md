@@ -5,6 +5,14 @@ what a reader sees. Set `--fail-on medium` to gate HIGH and MEDIUM findings,
 or `--preview` to include preview rules. Inspect the reason and remediation
 with `lockjaw explain LJ-PROV-006`.
 
+## Choose the gate
+
+`lockjaw scan . --gate-scope terraform` keeps general hygiene in the report
+and excludes it from the findings threshold. The default is `all`. Either
+choice checks coverage for the whole scan. `--scope` only changes the rows
+you see. A filtered display can hide failures. Inspect the hidden count or
+reopen the full report with `--gating`.
+
 ## Adopt an existing repository
 
 Review the complete inventory first. From a trusted checkout, record the

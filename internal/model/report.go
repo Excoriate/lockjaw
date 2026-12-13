@@ -8,8 +8,8 @@ import (
 )
 
 const Schema = "lockjaw/report/v1"
-const RulesVersion = "1.0.0"
-const ExtractorVersion = "1.0.0"
+const RulesVersion = "1.0.1"
+const ExtractorVersion = "1.0.1"
 
 type Repo struct {
 	Platform string `json:"platform"`
@@ -80,21 +80,43 @@ type Suppression struct {
 	Expires string `json:"expires" yaml:"expires"`
 }
 type Finding struct {
-	Rule        string            `json:"rule"`
-	Name        string            `json:"name"`
-	Severity    string            `json:"severity"`
-	Preview     bool              `json:"preview"`
-	Repo        Repo              `json:"repo"`
-	Path        string            `json:"path"`
-	Line        int               `json:"line"`
-	Subject     string            `json:"subject"`
-	Exposure    map[string]string `json:"exposure"`
-	Evidence    string            `json:"evidence"`
-	Fix         string            `json:"fix"`
-	Fingerprint string            `json:"fingerprint"`
-	Partial     bool              `json:"partial"`
-	Disposition string            `json:"disposition"`
-	Suppression *Suppression      `json:"suppression,omitempty"`
+	Assumed        bool              `json:"assumed"`
+	Contingent     bool              `json:"contingent"`
+	Title          string            `json:"title,omitempty"`
+	Scope          string            `json:"scope,omitempty"`
+	DisplaySubject string            `json:"display_subject,omitempty"`
+	Rule           string            `json:"rule"`
+	Name           string            `json:"name"`
+	Severity       string            `json:"severity"`
+	Preview        bool              `json:"preview"`
+	Repo           Repo              `json:"repo"`
+	Path           string            `json:"path"`
+	Line           int               `json:"line"`
+	Subject        string            `json:"subject"`
+	Exposure       map[string]string `json:"exposure"`
+	Evidence       string            `json:"evidence"`
+	Fix            string            `json:"fix"`
+	Fingerprint    string            `json:"fingerprint"`
+	Partial        bool              `json:"partial"`
+	Disposition    string            `json:"disposition"`
+	Suppression    *Suppression      `json:"suppression,omitempty"`
+}
+
+// ReviewScope is derived from source facts, never from saved display metadata.
+func (f Finding) ReviewScope() string {
+	switch f.Rule {
+	case "LJ-IMG-002", "LJ-IMG-003":
+		return "hygiene"
+	case "LJ-IMG-001":
+		if f.Exposure["category"] == "pipeline" {
+			return "hygiene"
+		}
+	case "LJ-TMPL-001", "LJ-TMPL-005":
+		if f.Exposure["execution"] == "" {
+			return "hygiene"
+		}
+	}
+	return "terraform"
 }
 
 // Gating reports the decision already made by policy, including expired exceptions.
@@ -107,13 +129,15 @@ func (f Finding) Gating() bool {
 }
 
 type Rule struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Why     string `json:"why"`
-	Fix     string `json:"fix"`
-	Preview bool   `json:"preview"`
+	Severity []string `json:"severity"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Why      string   `json:"why"`
+	Fix      string   `json:"fix"`
+	Preview  bool     `json:"preview"`
 }
 type Options struct {
+	GateScope             string `json:"gate_scope,omitempty"`
 	FailOn                string `json:"fail_on"`
 	AllowPartial          bool   `json:"allow_partial"`
 	Preview               bool   `json:"preview"`
@@ -134,18 +158,39 @@ type Stats struct {
 	Retries    int64 `json:"retries"`
 	DurationMS int64 `json:"duration_ms"`
 }
+
+// Filters restrict display rows only. A second view can narrow a saved
+// selection, but cannot recover findings omitted from it.
+type Filter struct {
+	Rule       string `json:"rule,omitempty"`
+	Text       string `json:"filter,omitempty"`
+	Severity   string `json:"severity,omitempty"`
+	Scope      string `json:"scope,omitempty"`
+	ConsumerOf string `json:"consumer_of,omitempty"`
+	GatingOnly bool   `json:"gating_only,omitempty"`
+}
+type Selection struct {
+	Original   int            `json:"original_count"`
+	Selected   int            `json:"selected_count"`
+	Gating     int            `json:"gating"`
+	BySeverity map[string]int `json:"by_severity"`
+	Filters    []Filter       `json:"filters,omitempty"`
+}
+
 type Report struct {
-	Schema           string     `json:"schema"`
-	LockjawVersion   string     `json:"lockjaw_version"`
-	RulesVersion     string     `json:"rules_version"`
-	ExtractorVersion string     `json:"extractor_version"`
-	GeneratedAt      string     `json:"generated_at"`
-	Options          Options    `json:"options"`
-	Targets          []Target   `json:"targets"`
-	Coverage         []Coverage `json:"coverage"`
-	Findings         []Finding  `json:"findings"`
-	Summary          Summary    `json:"summary"`
-	Stats            Stats      `json:"stats"`
+	Dependencies     []Dependency `json:"dependencies"`
+	Selection        *Selection   `json:"selection,omitempty"`
+	Schema           string       `json:"schema"`
+	LockjawVersion   string       `json:"lockjaw_version"`
+	RulesVersion     string       `json:"rules_version"`
+	ExtractorVersion string       `json:"extractor_version"`
+	GeneratedAt      string       `json:"generated_at"`
+	Options          Options      `json:"options"`
+	Targets          []Target     `json:"targets"`
+	Coverage         []Coverage   `json:"coverage"`
+	Findings         []Finding    `json:"findings"`
+	Summary          Summary      `json:"summary"`
+	Stats            Stats        `json:"stats"`
 }
 
 func Rank(s string) int {

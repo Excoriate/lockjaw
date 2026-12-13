@@ -142,26 +142,7 @@ func serviceSteps(out []Step, at At, cmd, host string) []Step {
 		out = append(out, Step{At: at, Kind: "hosted", Name: k, Version: certainty})
 	}
 	if m := dockerCommand.FindStringIndex(cmd); m != nil {
-		skipValue := false
-		for _, arg := range strings.Fields(imageExpression.ReplaceAllString(cmd[m[1]:], "$$$1")) {
-			if skipValue {
-				skipValue = false
-				continue
-			}
-			switch arg {
-			case "--pull", "--name", "--platform", "-e", "--env", "--env-file", "--entrypoint", "-v", "--volume", "-p", "--publish", "--network", "-u", "--user", "--workdir", "-w":
-				skipValue = true
-				continue
-			}
-			arg = clean(arg)
-			if strings.Contains(arg, "=") || strings.HasPrefix(arg, "-") {
-				continue
-			}
-			if strings.HasPrefix(arg, "hashicorp/") || strings.Contains(arg, "/hashicorp/") || strings.Contains(arg, "$") {
-				out = append(out, Step{At: at, Kind: "container", Name: arg})
-			}
-			break // Anything after the image belongs to the invoked program.
-		}
+		out = append(out, Step{At: at, Kind: "container", Name: dockerImage(cmd[m[1]:])})
 	}
 	return out
 }

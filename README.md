@@ -38,7 +38,7 @@ drawing conclusions about impact. [Walk through an incident review](docs/guides/
 
 ## Install
 
-Choose one method. Each builds from source. Homebrew supplies the build
+Choose one of the source installs below or [verify a prebuilt preview](docs/guides/getting-started.md#verify-a-prebuilt-preview). Homebrew supplies the build
 toolchain. The other two need Go 1.27 or newer.
 
 ```sh
@@ -46,11 +46,12 @@ brew install Excoriate/tap/lockjaw
 ```
 
 ```sh
-go install github.com/Excoriate/lockjaw/cmd/lockjaw@main
+go install github.com/Excoriate/lockjaw/cmd/lockjaw@60994fab539551659ec919f3a3777c391aac2250
 ```
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Excoriate/lockjaw/main/install.sh -o install-lockjaw.sh
+export LOCKJAW_REF=60994fab539551659ec919f3a3777c391aac2250
+curl -fsSL "https://raw.githubusercontent.com/Excoriate/lockjaw/$LOCKJAW_REF/install.sh" -o install-lockjaw.sh
 sh install-lockjaw.sh
 ```
 
@@ -72,10 +73,22 @@ contains spaces. Use `ado:org` or `gh:owner` to scan all visible repositories.
 | Open in a spreadsheet | `lockjaw scan . -f tsv -o audit.tsv` |
 | Keep a full audit for later | `lockjaw scan . -f json -o review.json` |
 | Reopen without scanning | `lockjaw view review.json --open` |
+| Plan fixes by repository and rule | `lockjaw view review.json --group-by change --gating` |
+| Check direct callers, including pinned ones | `lockjaw consumers review.json --of org/team/shared` |
+| Check a required tag | `lockjaw consumers review.json --of org/team/shared --expect-ref refs/tags/v1.2.0` |
+| Write Markdown tickets | `lockjaw tickets review.json --gating --owner Platform -o changes.md` |
+| Preview lock commands | `lockjaw fix review.json --dry-run --platform linux_amd64` |
+| Compare full reports | `lockjaw diff before.json after.json` |
+| Give an agent a small response | `lockjaw view review.json --brief -f json` |
 
 In the terminal, press **[** or **]** to resize the list, **Tab** to expand it
 and **Enter** for details. Press **o** for the file at the scanned revision
 or **Shift+O** for the repository. Press **?** for all shortcuts.
+
+For an incident review, start with `--scope terraform`. Use `--scope hygiene`
+to review other pipeline references and application images separately.
+Both views keep the full scan’s exit status. To gate only Terraform findings in CI, use `lockjaw scan . --gate-scope terraform`. Coverage checks still apply. [Read the selection counts](docs/guides/getting-started.md#triage-a-large-scan)
+before drawing conclusions from a short list.
 
 The HTML report ranks the repositories and rules behind the most gate
 failures. Select a group to focus on those findings. Coverage stays visible.

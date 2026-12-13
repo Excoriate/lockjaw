@@ -85,7 +85,7 @@ func Check(ctx context.Context, cred Credential, platform, org, baseURL string) 
 		if !azureID.MatchString(id) || strings.Contains(id, secret) {
 			return unknown
 		}
-		return "user " + id + " · scopes unknown"
+		return "user verified · scopes unknown"
 	}
 	login := "identity unknown"
 	if githubLogin.MatchString(result.Login) && !strings.Contains(result.Login, secret) {

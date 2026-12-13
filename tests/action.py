@@ -56,11 +56,11 @@ class ScanAction(unittest.TestCase):
             )
             return result, dict(line.split("=", 1) for line in output.read().decode().splitlines())
 
-    def scan(self, code, *, targets=".", gate="high", output="", fmt="sarif"):
+    def scan(self, code, *, targets=".", gate="high", scope="all", output="", fmt="sarif"):
         with tempfile.TemporaryDirectory(dir=self.runner) as work:
             (Path(work) / "lockjaw").symlink_to(self.binary)
             result, outputs = self.step(
-                SCAN, WORK=work, TARGETS=targets, FAIL_ON=gate,
+                SCAN, WORK=work, TARGETS=targets, FAIL_ON=gate, GATE_SCOPE=scope,
                 FORMAT=fmt, BASELINE="", OUTPUT=str(output),
             )
             self.assertEqual(result.returncode, code, result.stderr)
@@ -78,6 +78,16 @@ class ScanAction(unittest.TestCase):
                 self.assertEqual(path.parent, Path(work))
             self.assertEqual(path.stat().st_mode & 0o077, 0)
             return json.loads(path.read_text())
+
+    def test_gate_scope_preserves_all_rows(self):
+        with tempfile.TemporaryDirectory(dir=self.checkout) as source:
+            (Path(source) / "pipeline.yml").write_text("steps: []\ncontainer: acme/web:latest\n")
+            full = self.scan(1, targets=source, fmt="json")
+            limited = self.scan(0, targets=source, scope="terraform", fmt="json")
+            self.assertEqual(full["findings"][0]["scope"], "hygiene")
+            self.assertEqual(limited["findings"][0]["disposition"], "reported")
+            self.assertEqual(limited["summary"]["gating"], 0)
+            self.scan(2, targets=source, scope="unknown")
 
     def test_scans_caller_and_writes_sarif(self):
         report = self.scan(0, gate="none")

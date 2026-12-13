@@ -10,7 +10,11 @@ builds:
     goarch: [amd64, arm64]
     flags: [-trimpath, -mod=readonly]
     ldflags:
-      - -s -w -X github.com/Excoriate/lockjaw/internal/cli.Version=v{{ .Version }}
+      - >-
+        -s -w
+        -X github.com/Excoriate/lockjaw/internal/cli.Version=v{{ .Version }}
+        -X github.com/Excoriate/lockjaw/internal/cli.Commit={{ .FullCommit }}
+        -X github.com/Excoriate/lockjaw/internal/cli.Date={{ .CommitDate }}
 
 archives:
   - name_template: "lockjaw_{{ .Os }}_{{ .Arch }}"

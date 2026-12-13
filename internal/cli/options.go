@@ -23,8 +23,10 @@ import (
 type options struct {
 	format, output, show, rule, filter, severity, color string
 	config, baseline, inventory, ref, ghHost, adoURL    string
-	htmlFile                                            string
-	plain, open, gating                                 bool
+	htmlFile, group, scope, consumerOf                  string
+	brief                                               bool
+	limit, offset                                       int
+	plain, open, gating, rowsOnly                       bool
 	noTUI, noCache, quiet, verbose                      bool
 	batch, maxArchive, cacheMB, workers                 int
 	timeout                                             time.Duration
@@ -47,18 +49,25 @@ func flags(o *options, cmd string) *pflag.FlagSet {
 		o.format, o.show, o.color = "table", "medium", "auto"
 		return f
 	}
-	f.StringVarP(&o.format, "format", "f", "table", "table, compact, html, json, yaml, sarif, md, csv or tsv")
+	f.StringVarP(&o.format, "format", "f", "table", "table, compact, brief, html, json, yaml, sarif, md, csv or tsv")
 	f.StringVarP(&o.output, "output", "o", "", "write one report atomically to FILE")
 	f.StringVar(&o.show, "show", "medium", "table detail: high, medium or all")
 	f.StringVar(&o.rule, "rule", "", "show only this rule ID")
-	f.StringVar(&o.filter, "filter", "", "search repository, subject, path or rule")
+	f.StringVar(&o.filter, "filter", "", "search repo, subject, path, rule, source or fingerprint")
 	f.StringVar(&o.severity, "severity", "", "show only high, medium, low or info")
 	f.StringVar(&o.color, "color", "auto", "terminal colors: auto, always or never")
 	f.BoolVar(&o.plain, "plain", false, "one row per finding, ready to copy")
+	f.BoolVar(&o.brief, "brief", false, "rank groups with a sample each, add -f json for agents")
+	f.StringVar(&o.group, "group-by", "repo", "brief by repo, rule, change or source")
+	f.IntVar(&o.limit, "limit", 5, "brief groups to show (1–100)")
+	f.IntVar(&o.offset, "offset", 0, "brief groups to skip")
+	f.BoolVar(&o.rowsOnly, "rows-only", false, "only finding rows in --plain, CSV or TSV")
+	f.StringVar(&o.scope, "scope", "", "display terraform or hygiene only, preserving the full gate")
+	f.StringVar(&o.consumerOf, "consumer-of", "", "find callers by dependency name or source fragment")
 	f.BoolVar(&o.gating, "gating", false, "show only findings that failed the gate")
 	f.StringVar(&o.htmlFile, "html", "", "save a searchable HTML report to FILE.html")
 	f.BoolVar(&o.open, "open", false, "open the HTML report in your browser (temporary file by default)")
-	f.BoolVar(&o.noTUI, "no-tui", false, "print a plain report in the terminal")
+	f.BoolVar(&o.noTUI, "no-tui", false, "print detailed text instead of opening the interactive view")
 	if cmd == "view" {
 		return f
 	}
@@ -73,6 +82,9 @@ func flags(o *options, cmd string) *pflag.FlagSet {
 	f.BoolVarP(&o.quiet, "quiet", "q", false, "hide routine diagnostics")
 	f.BoolVarP(&o.verbose, "verbose", "v", false, "print progress and request counts")
 	f.StringVar(&o.ref, "ref", "", "branch, tag or commit for one named repository")
+	if cmd == "scan" {
+		f.StringVar(&o.policy.Options.GateScope, "gate-scope", "all", "gate all findings or only terraform, always check coverage")
+	}
 	f.StringVar(&o.policy.Options.FailOn, "fail-on", "high", "gate: high, medium, low or none")
 	f.BoolVar(&o.policy.Options.AllowPartial, "allow-partial", false, "gate findings despite incomplete coverage")
 	f.BoolVar(&o.policy.Options.Preview, "preview", false, "include preview rules in the gate")
@@ -117,7 +129,30 @@ func parse(cmd string, args []string) (options, error) {
 		}
 		o.format = "html"
 	}
-	if cmd == "baseline" && (o.open || o.plain || o.gating) {
+	if o.format == "brief" {
+		o.brief, o.format = true, "table"
+	}
+	if o.brief || f.Changed("group-by") || f.Changed("offset") || f.Changed("limit") {
+		o.brief, o.noTUI = true, true
+		switch {
+		case o.format != "table" && o.format != "json" || f.Changed("show"):
+			return o, errors.New("use --brief on its own or with -f json, without --show")
+		case !slices.Contains([]string{"repo", "rule", "source", "change"}, o.group):
+			return o, errors.New("--group-by must be repo, rule, change or source")
+		case o.limit < 1 || o.limit > 100 || o.offset < 0:
+			return o, errors.New("use --limit 1–100 and --offset 0 or greater")
+		}
+	}
+	if o.rowsOnly && !slices.Contains([]string{"compact", "csv", "tsv"}, o.format) {
+		return o, errors.New("--rows-only requires --plain, -f csv or -f tsv")
+	}
+	if o.scope != "" && o.scope != "terraform" && o.scope != "hygiene" {
+		return o, errors.New("choose --scope terraform or hygiene")
+	}
+	if f.Changed("consumer-of") && strings.TrimSpace(o.consumerOf) == "" {
+		return o, errors.New("--consumer-of needs a source name")
+	}
+	if cmd == "baseline" && (o.open || o.plain || o.gating || o.brief || o.scope != "" || o.consumerOf != "") {
 		return o, errors.New("presentation flags apply only to scan and view")
 	}
 	known := map[string]bool{}
@@ -126,12 +161,12 @@ func parse(cmd string, args []string) (options, error) {
 	}
 	o.rule = strings.ToUpper(o.rule)
 	// An explicit selection should never disappear behind the table default.
-	if !f.Changed("show") && (o.rule != "" || o.severity != "" || o.filter != "" || o.gating) {
+	if !f.Changed("show") && (o.rule != "" || o.severity != "" || o.filter != "" || o.gating || o.scope != "" || o.consumerOf != "") {
 		o.show = "all"
 	}
 	switch {
 	case !slices.Contains([]string{"table", "compact", "tsv", "json", "yaml", "sarif", "md", "csv", "html"}, o.format):
-		return o, errors.New("choose --format table, compact, html, json, yaml, sarif, md, csv or tsv")
+		return o, errors.New("choose --format table, compact, brief, html, json, yaml, sarif, md, csv or tsv")
 	case !slices.Contains([]string{"high", "medium", "all"}, o.show):
 		return o, errors.New("--show must be high, medium or all")
 	case !slices.Contains([]string{"auto", "never", "always"}, o.color):
@@ -204,6 +239,9 @@ func parse(cmd string, args []string) (options, error) {
 				return o, fmt.Errorf("invalid %s", name)
 			}
 		}
+	}
+	if cmd == "scan" && !slices.Contains([]string{"all", "terraform"}, o.policy.Options.GateScope) {
+		return o, errors.New("--gate-scope must be all or terraform")
 	}
 	if !slices.Contains([]string{"high", "medium", "low", "none"}, o.policy.Options.FailOn) {
 		return o, errors.New("--fail-on must be high, medium, low or none")

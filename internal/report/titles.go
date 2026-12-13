@@ -9,6 +9,15 @@ import (
 // Short labels fit the narrow findings column. Machine reports retain the
 // stable rule names. Older clients can still display unfamiliar rules.
 func Title(f model.Finding) string {
+	if f.Rule == "LJ-CORE-004" && strings.HasPrefix(f.Exposure["install"], "job container") {
+		return "Unverified tool in job container"
+	}
+	if f.Exposure["assumed"] == "true" && (f.Rule == "LJ-PROV-007" || f.Rule == "LJ-TMPL-002") {
+		return "Lock unverified after staging"
+	}
+	if f.Rule == "LJ-IMG-001" && f.Exposure["category"] == "pipeline" {
+		return "Floating pipeline image"
+	}
 	if s := titles[f.Name]; s != "" {
 		return s
 	}
@@ -30,6 +39,7 @@ var titles = map[string]string{
 	"installer-version":                 "Unpinned installer",
 	"version-literal-latest":            "Latest version requested",
 	"version-file-not-exact":            "Inexact tool version",
+	"unverified-tool-source":            "Unverified tool source",
 	"binary-from-agent-image":           "Tool inherited from agent",
 	"unverified-download":               "Unverified download",
 	"precommit-binary-unpinned":         "Unpinned pre-commit tool",
@@ -48,6 +58,7 @@ var titles = map[string]string{
 	"script-from-branch":                "Script fetched from branch",
 	"tool-default-latest":               "Tool defaults to latest",
 	"unpinned-pip-tool":                 "Unpinned pip tool",
+	"mutable-execution-image":           "Mutable Terraform image",
 	"tf-image-floating":                 "Mutable Terraform image",
 	"iac-image-no-digest":               "Image lacks a digest",
 	"app-image-floating":                "Mutable application image",

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/Excoriate/lockjaw/internal/model"
 	"github.com/Excoriate/lockjaw/internal/report"
@@ -59,6 +60,9 @@ func deliver(name string, data []byte, err error) int {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "lockjaw: could not deliver output:", report.Text(err.Error()))
+		if errors.Is(err, syscall.EPIPE) {
+			fmt.Fprintln(os.Stderr, "lockjaw: the reader closed early. Page through findings with --brief --limit 5 --offset 0.")
+		}
 		return 5
 	}
 	return 0

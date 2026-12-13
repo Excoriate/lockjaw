@@ -92,6 +92,29 @@ func Lines(file string) ([]string, error) {
 	return out, nil
 }
 
+// Check the caller's spelling before deduplication. Abs cleans "..", which
+// can hide a missing component or change the destination after a symlink.
+func checkDirectory(raw, absolute string) error {
+	info, err := os.Stat(raw)
+	if err != nil {
+		return fmt.Errorf("local target: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("local target %q must be a directory", raw)
+	}
+	if raw == absolute {
+		return nil
+	}
+	dest, err := os.Stat(absolute)
+	if err != nil {
+		return fmt.Errorf("local target: %w", err)
+	}
+	if !os.SameFile(info, dest) {
+		return fmt.Errorf("local target %q changes after path cleanup, specify the directory directly", raw)
+	}
+	return nil
+}
+
 func Expand(args []string) ([]Target, error) {
 	var out []Target
 	seen := map[string]bool{}
@@ -111,6 +134,11 @@ func Expand(args []string) ([]Target, error) {
 			t, err := Parse(s)
 			if err != nil {
 				return nil, err
+			}
+			if t.Platform == "local" {
+				if err := checkDirectory(s, t.Directory); err != nil {
+					return nil, err
+				}
 			}
 			if !seen[t.Text] {
 				out = append(out, t)

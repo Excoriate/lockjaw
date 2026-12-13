@@ -6,6 +6,8 @@ import (
 	"html"
 	"strings"
 	"testing"
+
+	"github.com/Excoriate/lockjaw/internal/model"
 )
 
 func TestWebLinksAndOfflinePolicy(t *testing.T) {
@@ -76,7 +78,7 @@ func TestWebTriageUsesOnlyGatingRowsInSelection(t *testing.T) {
 		strings.Index(doc, `value="gh:cedar/docs"`) > strings.Index(doc, `value="ado:acme/Platform/network"`) {
 		t.Fatal("wrong gating groups or rank")
 	}
-	doc = render(t, Filter(r, "", "", "LOW"), "html", "all")
+	doc = render(t, Filter(r, model.Filter{Severity: "LOW"}), "html", "all")
 	if strings.Contains(doc, `data-group="repo"`) || !strings.Contains(doc, "3 gating") || !strings.Contains(doc, "access denied") {
 		t.Fatal("selection must change triage without changing the full decision or coverage")
 	}

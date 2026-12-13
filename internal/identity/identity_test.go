@@ -186,7 +186,7 @@ func TestCheckDisclosesOnlyKnownValues(t *testing.T) {
 	if got := Check(t.Context(), gh, "gh", "acme", ""); got != "@octocat · scopes read:org, repo (additional scopes unknown) · excess write access, lockjaw needs only read" {
 		t.Error(got)
 	}
-	if got := Check(t.Context(), ado, "ado", "acme", ""); got != "user 3a10c59e-f6ed-4512-bb03-514acd747213 · scopes unknown" {
+	if got := Check(t.Context(), ado, "ado", "acme", ""); got != "user verified · scopes unknown" {
 		t.Error(got)
 	}
 	for _, status := range []int{200, 307, 401, 403, 429} {

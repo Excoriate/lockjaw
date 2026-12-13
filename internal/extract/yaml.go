@@ -103,6 +103,54 @@ func parameters(n *yaml.Node) map[string]string {
 
 const Required = "\x00required"
 
+// Helm charts also use jobs, steps and extends. Require workflow structure
+// before treating the document's images as pipeline dependencies.
+func workflowDocument(root *yaml.Node) bool {
+	if get(root, "extends", "template") != nil || get(root, "resources", "repositories") != nil ||
+		get(root, "resources", "containers") != nil || get(root, "stages") != nil {
+		return true
+	}
+	if steps := get(root, "steps"); steps != nil && steps.Kind == yaml.SequenceNode {
+		if len(steps.Content) == 0 {
+			return true
+		}
+		for _, step := range steps.Content {
+			if step.Kind == yaml.MappingNode || strings.HasPrefix(step.Value, "${{") {
+				return true
+			}
+		}
+	}
+	for _, job := range items(get(root, "jobs")) {
+		if len(job.Content) == 2 && strings.HasPrefix(job.Content[0].Value, "${{") {
+			return true
+		}
+		if get(job, "job") != nil || get(job, "deployment") != nil || get(job, "template") != nil ||
+			get(job, "runs-on") != nil || get(job, "uses") != nil || get(job, "container") != nil ||
+			get(job, "services") != nil || strings.HasPrefix(job.Value, "${{") {
+			return true
+		}
+		if steps := get(job, "steps"); steps != nil && steps.Kind == yaml.SequenceNode {
+			return true
+		}
+	}
+	return false
+}
+
+// A variables template can supply inputs to a pipeline without running a job.
+// Other YAML documents may have the same keys alongside application settings.
+func variableTemplate(root *yaml.Node) bool {
+	if root.Kind != yaml.MappingNode || len(root.Content) == 0 {
+		return false
+	}
+	for i := 0; i < len(root.Content); i += 2 {
+		key := root.Content[i].Value
+		if !strings.EqualFold(key, "variables") && !strings.EqualFold(key, "parameters") {
+			return false
+		}
+	}
+	return true
+}
+
 func (f *Facts) yaml(file string, b []byte) {
 	if f.helm(file, b) {
 		return
@@ -122,9 +170,15 @@ func (f *Facts) yaml(file string, b []byte) {
 			continue
 		}
 		root := doc.Content[0]
-		gh := strings.HasPrefix(file, ".github/workflows/") || path.Base(file) == "action.yml" || path.Base(file) == "action.yaml" || get(root, "on") != nil
-		pipeline := gh || get(root, "jobs") != nil || get(root, "stages") != nil || get(root, "steps") != nil || get(root, "extends") != nil || get(root, "resources", "repositories") != nil || get(root, "resources", "containers") != nil || get(root, "parameters") != nil || get(root, "variables") != nil || strings.Contains(file, "pipeline")
-		f.walk(file, root, pipeline, 0, "")
+		ghFile := strings.HasPrefix(file, ".github/workflows/") || path.Base(file) == "action.yml" || path.Base(file) == "action.yaml"
+		gh := ghFile || get(root, "on") != nil
+		workflow := ghFile || workflowDocument(root)
+		pipeline := workflow || variableTemplate(root)
+		imageScope := "app"
+		if workflow {
+			imageScope = "pipeline"
+		}
+		f.walk(file, root, pipeline, imageScope, 0, "")
 		if !pipeline {
 			continue
 		}
@@ -144,6 +198,7 @@ func (f *Facts) yaml(file string, b []byte) {
 			}
 		}
 		if p.ADO {
+			p.Direct = get(root, "trigger") != nil || get(root, "pr") != nil || get(root, "schedules") != nil
 			p.Containers = f.containerResources(file, root)
 		}
 		resources := map[string]Ref{}
@@ -272,7 +327,7 @@ func (f *Facts) helm(file string, b []byte) bool {
 }
 
 // walk visits each node once and deliberately never expands aliases.
-func (f *Facts) walk(file string, n *yaml.Node, ci bool, depth int, host string) {
+func (f *Facts) walk(file string, n *yaml.Node, ci bool, imageScope string, depth int, host string) {
 	at := At{file, n.Line}
 	if depth > 128 {
 		f.Gap(at, "parse", "YAML exceeds supported nesting")
@@ -313,14 +368,6 @@ func (f *Facts) walk(file string, n *yaml.Node, ci bool, depth int, host string)
 			loc := At{file, k.Line}
 			if ci {
 				f.hostedYAML(loc, k.Value, v.Value, host)
-				if k.Value == "services" && v.Kind == yaml.MappingNode {
-					for i := 1; i < len(v.Content); i += 2 {
-						service := v.Content[i]
-						if service.Kind == yaml.ScalarNode && strings.Contains(service.Value, "/") {
-							f.Images = append(f.Images, Value{At{file, service.Line}, "pipeline", service.Value})
-						}
-					}
-				}
 			}
 			if seen[k.Value] {
 				f.Gap(loc, "parse", "duplicate YAML key")
@@ -335,6 +382,14 @@ func (f *Facts) walk(file string, n *yaml.Node, ci bool, depth int, host string)
 			}
 			if k.Value == "image" {
 				img := v.Value
+				if imageScope == "pipeline" && val(n, "using") == "docker" {
+					// A Docker action can point at a local build file instead of a registry.
+					if remote, ok := strings.CutPrefix(img, "docker://"); ok {
+						img = remote
+					} else if path.Base(img) == "Dockerfile" && !strings.ContainsAny(img, "$\x60{") {
+						img = ""
+					}
+				}
 				if repo := val(v, "repository"); repo != "" {
 					img = repo
 					if tag := val(v, "tag"); tag != "" {
@@ -345,18 +400,14 @@ func (f *Facts) walk(file string, n *yaml.Node, ci bool, depth int, host string)
 					}
 				}
 				if img != "" {
-					name := "app"
-					if ci {
-						name = "pipeline"
-					}
-					f.Images = append(f.Images, Value{At{file, v.Line}, name, img})
+					f.Images = append(f.Images, Value{At{file, v.Line}, imageScope, img})
 				}
 			}
-			f.walk(file, v, ci, depth+1, host)
+			f.walk(file, v, ci, imageScope, depth+1, host)
 		}
 	case yaml.SequenceNode:
 		for _, c := range n.Content {
-			f.walk(file, c, ci, depth+1, host)
+			f.walk(file, c, ci, imageScope, depth+1, host)
 		}
 	}
 }
@@ -379,6 +430,17 @@ func (f *Facts) job(file string, j Job, dir string, n *yaml.Node, resources map[
 			}
 		}
 		j.Steps = append(j.Steps, Step{At: At{file, line}, Kind: "image", Name: img})
+	}
+	if services := get(n, "services"); services != nil && services.Kind == yaml.MappingNode {
+		for i := 1; i < len(services.Content); i += 2 {
+			image := services.Content[i]
+			if image.Kind == yaml.MappingNode {
+				image = get(image, "image")
+			}
+			if image != nil && image.Kind == yaml.ScalarNode && image.Value != "" {
+				j.Steps = append(j.Steps, Step{At: At{file, image.Line}, Kind: "service", Name: image.Value})
+			}
+		}
 	}
 	if get(n, "template") != nil || get(n, "uses") != nil {
 		j.Steps = append(j.Steps, f.steps(file, n, resources)...)
