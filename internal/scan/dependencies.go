@@ -85,6 +85,10 @@ func dependencyPath(s string) bool {
 }
 
 func fillResolution(d *model.Dependency, res rules.Resolution) {
+	if res.PinOnly {
+		d.Status = "pin-only"
+		return
+	}
 	target := res.Facts
 	if target == nil || target.Commit == "" {
 		return

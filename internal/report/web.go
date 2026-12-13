@@ -26,6 +26,7 @@ type webGroup struct {
 
 type webReport struct {
 	model.Report
+	PinNotice    string
 	Links        links.Index
 	Gating       int
 	Repos, Rules []webGroup
@@ -33,7 +34,7 @@ type webReport struct {
 
 // The export can be a selection. Rank its gating rows without changing Summary.
 func web(r model.Report) webReport {
-	v := webReport{Report: r, Links: links.New(r)}
+	v := webReport{Report: r, Links: links.New(r), PinNotice: Coverage(r).PinNotice()}
 	repos, rules := map[string]int{}, map[string]int{}
 	for _, f := range r.Findings {
 		if f.Gating() {

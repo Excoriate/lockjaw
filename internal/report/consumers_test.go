@@ -7,6 +7,20 @@ import (
 	"github.com/Excoriate/lockjaw/internal/model"
 )
 
+func TestOfflineActionDoesNotProveResolvedConsumer(t *testing.T) {
+	repo := model.Repo{Platform: "local", Name: "caller", ID: "01"}
+	d := model.Dependency{Repo: repo, Source: "team/shared", Platform: "gh", Kind: "action", Status: "pin-only", Ref: strings.Repeat("a", 40), Path: "build.yml", Line: 3}
+	r := model.Report{
+		Coverage:     []model.Coverage{{Repo: repo, Read: "complete", Analysis: "complete"}},
+		Summary:      model.Summary{CoverageComplete: true},
+		Dependencies: []model.Dependency{d},
+	}
+	v, err := inventoryFor(r, ConsumerQuery{Source: "gh:team/shared", ExpectRef: d.Ref, Limit: 1})
+	if err != nil || v.Verdict != "unknown" || v.ExitCode != 4 || v.Unresolved != 1 || v.Mismatches != 0 {
+		t.Fatal(v, err)
+	}
+}
+
 func TestCallerProofBoundaries(t *testing.T) {
 	repo := model.Repo{Platform: "ado", Org: "org", Project: "apps", Name: "first", ID: "01"}
 	d := model.Dependency{Repo: repo, Source: "org/team/shared", Platform: "ado", Kind: "template", Status: "resolved", Commit: "abc", Ref: "refs/tags/v3", Path: "build.yml", Line: 3, Lock: "absent"}

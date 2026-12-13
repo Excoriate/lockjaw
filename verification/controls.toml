@@ -262,3 +262,180 @@ id = "equivalent-gate-order"
 obligation = "go-policy"
 expect_outcome = "satisfied"
 edit = [{file = "internal/policy/decision.go", find = "preview && !opts.Preview", replace = "!opts.Preview && preview"}]
+
+[[control]]
+id = "stop-at-page"
+obligation = "caller-evidence"
+property = "AllRows"
+expect_outcome = "violated"
+expect_signature = "Invariant AllRows is violated"
+edit = [{file = "verification/models/Review.tla", find = "pending = {} /\\ answer", replace = "pending \\cap page = {} /\\ answer"}]
+
+[[control]]
+id = "hide-off-page-conflict"
+obligation = "caller-evidence"
+property = "ConflictWins"
+expect_outcome = "violated"
+expect_signature = "Invariant ConflictWins is violated"
+edit = [{file = "verification/models/Review.tla", find = "conflict \\/ evidence[i] = \"wrong\"", replace = "conflict \\/ (i \\in page /\\ evidence[i] = \"wrong\")"}]
+
+[[control]]
+id = "proof-from-pin"
+obligation = "caller-evidence"
+property = "MatchNeedsProof"
+expect_outcome = "violated"
+expect_signature = "Invariant MatchNeedsProof is violated"
+edit = [{file = "verification/models/Review.tla", find = "{\"pin-only\", \"unresolved\", \"redacted\"}", replace = "{\"unresolved\", \"redacted\"}"}]
+
+[[control]]
+id = "stop-becomes-success"
+obligation = "caller-evidence"
+property = "KeepStatus"
+expect_outcome = "violated"
+expect_signature = "Invariant KeepStatus is violated"
+edit = [{file = "verification/models/Review.tla", find = "IF stopped THEN scan", replace = "IF stopped THEN 0"}]
+
+[[control]]
+id = "silent-uncertainty"
+obligation = "caller-evidence"
+property = "UnknownOtherwise"
+expect_outcome = "violated"
+expect_signature = "Invariant UnknownOtherwise is violated"
+edit = [{file = "verification/models/Review.tla", find = "IF missing THEN \"unknown\"", replace = "IF missing THEN \"observed\""}]
+
+[[control]]
+id = "disable-verified-rows"
+obligation = "reach-off-page"
+expect_outcome = "violated"
+expect_signature = "witness unreachable"
+edit = [{file = "verification/models/Review.tla", find = "Kinds == {\"absent\", \"verified\",", replace = "Kinds == {\"absent\","}]
+
+[[control]]
+id = "swap-input-order-reach-off-page"
+obligation = "reach-off-page"
+expect_outcome = "satisfied"
+edit = [{file = "verification/models/Review.tla", find = "{\"absent\", \"verified\", \"pin-only\",", replace = "{\"pin-only\", \"verified\", \"absent\","}]
+
+[[control]]
+id = "swap-input-order-caller-evidence"
+obligation = "caller-evidence"
+expect_outcome = "satisfied"
+edit = [{file = "verification/models/Review.tla", find = "{\"absent\", \"verified\", \"pin-only\",", replace = "{\"pin-only\", \"verified\", \"absent\","}]
+
+[[control]]
+id = "accept-short-action"
+obligation = "go-review"
+property = "TestCheckoutBoundary"
+expect_outcome = "violated"
+expect_signature = "checkout scope lost evidence"
+edit = [{file = "internal/rules/references.go", find = "r.Kind == \"action\" && sha.MatchString(r.Raw)", replace = "r.Kind == \"action\" && len(r.Raw) >= 39"}]
+
+[[control]]
+id = "forget-workflow-kind"
+obligation = "go-review"
+property = "TestCheckoutBoundary"
+expect_outcome = "violated"
+expect_signature = "checkout scope lost evidence"
+edit = [{file = "internal/rules/references.go", find = "r.Kind == \"action\" && sha.MatchString(r.Raw)", replace = "sha.MatchString(r.Raw)"}]
+
+[[control]]
+id = "unread-pin-as-commit"
+obligation = "go-review"
+property = "TestCheckoutBoundary"
+expect_outcome = "violated"
+expect_signature = "invented revision evidence"
+edit = [{file = "internal/scan/dependencies.go", find = "d.Status = \"pin-only\"", replace = "d.Status = \"pin-only\"; d.Commit = d.Ref"}]
+
+[[control]]
+id = "empty-required-pass"
+obligation = "go-review"
+property = "TestCheckoutBoundary"
+expect_outcome = "violated"
+expect_signature = "required empty checkout passed"
+edit = [{file = "internal/scan/scan.go", find = "c.NoInputs && r.Options.RequireInputs", replace = "c.NoInputs && !r.Options.RequireInputs"}]
+
+[[control]]
+id = "filter-clears-gates"
+obligation = "go-review"
+property = "TestVisibleEvidence"
+expect_outcome = "violated"
+expect_signature = "a display filter rewrote source evidence"
+edit = [{file = "internal/report/selection.go", find = "r.Findings = rows", replace = "r.Findings = rows; r.Summary.Gating = 0"}]
+
+[[control]]
+id = "erase-offline-notice"
+obligation = "go-review"
+property = "TestVisibleEvidence"
+expect_outcome = "violated"
+expect_signature = "hidden declaration-only scope"
+edit = [{file = "internal/report/counts.go", find = "if n.PinOnly == 0 {", replace = "if n.PinOnly >= 0 {"}]
+
+[[control]]
+id = "skipped-callers-match"
+obligation = "go-review"
+property = "TestCallerProduct"
+expect_outcome = "violated"
+expect_signature = "caller verdict differs from all rows"
+edit = [{file = "internal/report/consumers.go", find = "case v.Coverage.Skipped > 0:", replace = "case v.Coverage.Skipped < 0:"}]
+
+[[control]]
+id = "unverified-declaration-matches"
+obligation = "go-review"
+property = "TestCallerProduct"
+expect_outcome = "violated"
+expect_signature = "caller verdict differs from all rows"
+edit = [{file = "internal/report/consumers.go", find = "if d.Status != \"resolved\" {", replace = "if d.Status != \"resolved\" && d.Status != \"pin-only\" {"}]
+
+[[control]]
+id = "ignore-include-forks"
+obligation = "go-review"
+property = "TestScopeAndDefaults"
+expect_outcome = "violated"
+expect_signature = "fork scope disappeared"
+edit = [{file = "internal/target/target.go", find = "case c.Fork && !f.Forks:", replace = "case c.Fork:"}]
+
+[[control]]
+id = "tag-equals-branch"
+obligation = "go-review"
+property = "TestScopeAndDefaults"
+expect_outcome = "violated"
+expect_signature = "ref identity changed"
+edit = [{file = "internal/report/consumers.go", find = "if want == got {", replace = "if want == got || want == \"refs/tags/\"+got {"}]
+
+[[control]]
+id = "missing-input-as-fix"
+obligation = "go-review"
+property = "TestFixNeedsPositiveEvidence"
+expect_outcome = "violated"
+expect_signature = "fix classification without evidence"
+edit = [{file = "internal/report/diff.go", find = "if c.NoInputs || c.Read != \"complete\"", replace = "if c.Read != \"complete\""}]
+
+[[control]]
+id = "compare-rule-drift"
+obligation = "go-review"
+property = "TestFixNeedsPositiveEvidence"
+expect_outcome = "violated"
+expect_signature = "incomparable scans accepted"
+edit = [{file = "internal/report/diff.go", find = "before.RulesVersion != after.RulesVersion || ", replace = ""}]
+
+[[control]]
+id = "equivalent-action-pin"
+obligation = "go-review"
+expect_outcome = "satisfied"
+edit = [{file = "internal/rules/references.go", find = "r.Platform == \"gh\" && r.Kind == \"action\" && sha.MatchString(r.Raw)", replace = "r.Kind == \"action\" && r.Platform == \"gh\" && sha.MatchString(r.Raw)"}]
+
+[[control]]
+id = "drop-page-content"
+obligation = "go-review"
+property = "TestCallerProduct"
+expect_outcome = "violated"
+expect_signature = "caller page lost evidence"
+edit = [{file = "internal/report/consumers.go", find = "v.Rows = v.Rows[start:end]", replace = "v.Rows = v.Rows[start:start]"}]
+
+[[control]]
+id = "omit-sarif-scope"
+obligation = "go-review"
+property = "TestVisibleEvidence"
+expect_outcome = "violated"
+expect_signature = "SARIF lost the offline scope"
+edit = [{file = "internal/report/sarif.go", find = "\"pinOnly\": Coverage(r).PinOnly", replace = "\"pinOnly\": 0"}]

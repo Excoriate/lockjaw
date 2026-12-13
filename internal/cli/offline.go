@@ -16,6 +16,7 @@ import (
 var glossary = map[string]string{
 	"assumed":            "Assumed risk    Staging obscures the lock file a job receives. Inspect the copy or artifact step. Partial describes a repository read and can still be false.",
 	"contingent":         "Contingent risk    A template input is missing. The invocation must be fixed before this execution path can run.",
+	"pin-only":           "Pin-only    The workflow declares an Action by full commit SHA. Lockjaw checked the declaration and supported inputs offline. The code was not fetched. A matching declaration alone cannot verify the implementation.",
 	"judged":             "Judged    Repositories with a complete or partial read. Check analysis and gaps separately.",
 	"discovery":          "Discovery complete    The requested listing finished. Credentials can hide repositories. Use an expected inventory to detect omissions.",
 	"credential-visible": "Credential-visible    Only repositories visible to this token were listed. This is not proof of organization-wide access.",
@@ -33,8 +34,10 @@ For Azure use org/project/repo, including the organization. In a scan with
 Azure callers, spell GitHub callers gh:owner/repo. Remote names ignore case.
 Use refs/tags/v1.2.0 to require a tag. A short name also accepts
 the corresponding branch or tag. Omitted Azure resource refs default to main.
-A known mismatch returns 1 even on a partial scan. Otherwise incomplete
-evidence returns 4. The summary preserves the original scan decision.
+Without expectations the command keeps the original scan status.
+With expectations a mismatch returns 1 even on a partial scan. Otherwise
+incomplete evidence returns 4. Authentication failure and cancellation keep
+exits 3 and 130. The summary preserves the original scan decision.
 All expectations apply to the full inventory, including rows on other pages.
 `,
 	"diff": `lockjaw diff BEFORE.json AFTER.json [-f json] [-o FILE]

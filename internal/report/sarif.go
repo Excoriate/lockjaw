@@ -106,7 +106,8 @@ func sarif(r model.Report) map[string]any {
 		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
 		"version": "2.1.0", "runs": runs,
 		"properties": map[string]any{"lockjaw": map[string]any{
-			"targets": r.Targets, "coverage": r.Coverage, "summary": r.Summary, "gateScope": cmp.Or(r.Options.GateScope, "all"),
+			"targets": r.Targets, "coverage": r.Coverage, "summary": r.Summary,
+			"gateScope": cmp.Or(r.Options.GateScope, "all"), "pinOnly": Coverage(r).PinOnly,
 		}},
 	}
 }

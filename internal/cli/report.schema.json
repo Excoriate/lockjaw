@@ -282,7 +282,9 @@
             "minimum": 1
           },
           "status": {
+            "description": "pin-only means a working tree declared an action by full commit SHA. Its implementation was not fetched.",
             "enum": [
+              "pin-only",
               "unresolved",
               "resolved",
               "incomplete"

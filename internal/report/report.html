@@ -171,6 +171,7 @@ footer { border-top:1px solid var(--line); padding:22px 0 38px; font:12px/1.6 va
 <main class="wrap">
   <section id="findings">
     <div class="line"><h2>Findings</h2><output id="count" aria-live="polite">{{len .Findings}} of {{total .Summary}}</output></div>
+    {{with .PinNotice}}<p>{{.}}</p>{{end}}
     {{if ne (len .Findings) (total .Summary)}}<p>This file contains a selection. Header counts and coverage describe the full scan.</p>{{end}}
     {{if .Gating}}<div class="triage tools" role="group" aria-label="Filter by gating findings in this file">
       <small>Gating in this file</small>

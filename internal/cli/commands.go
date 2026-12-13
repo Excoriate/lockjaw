@@ -171,7 +171,7 @@ Review the file before trusting it. Creation can replace an existing baseline.
 	case "version":
 		return "lockjaw version [--format json]    Show the build and detector versions\n"
 	case "explain":
-		return "lockjaw explain RULE    Show why a rule fires and how to fix it\nTry lockjaw explain LJ-PROV-001 or list IDs with lockjaw rules.\nTerms    assumed, contingent, judged, discovery, credential-visible, partial\n"
+		return "lockjaw explain RULE    Show why a rule fires and how to fix it\nTry lockjaw explain LJ-PROV-001 or list IDs with lockjaw rules.\nTerms    assumed, contingent, judged, discovery, credential-visible, partial, pin-only\n"
 	case "view":
 		intro = `lockjaw view REPORT.json [options]   Review a saved scan offline
 
@@ -271,7 +271,7 @@ func Main(args []string) int {
 			return deliver("", schema, nil)
 		}
 		if slices.Equal(rest, []string{"--gaps"}) {
-			return text("Terraform JSON (*.tf.json) produces an analysis gap.\nPipeline UI variables, variable-group values and workspace settings are outside the repository.\nWorking trees cannot prove tracking. Offline scans cannot resolve external template revisions.\n")
+			return text("Terraform JSON (*.tf.json) produces an analysis gap.\nPipeline UI variables, variable-group values and workspace settings are outside the repository.\nWorking trees cannot prove tracking. Offline scans cannot resolve external template revisions.\nFor GitHub action steps pinned by full SHA, offline scans check the declaration and inputs only (pin-only).\n")
 		}
 		if len(rest) > 0 {
 			return bad(errors.New("usage: lockjaw rules [--format json | --schema | --gaps]"))
@@ -293,7 +293,7 @@ func Main(args []string) int {
 			}
 		}
 		if len(rest) == 1 {
-			return bad(errors.New("unknown rule or term. See 'lockjaw rules' or try assumed, contingent, judged, discovery, credential-visible or partial"))
+			return bad(errors.New("unknown rule or term. See 'lockjaw rules' or try assumed, contingent, judged, discovery, credential-visible, partial or pin-only"))
 		}
 		return bad(errors.New("usage: lockjaw explain RULE"))
 	case "baseline":

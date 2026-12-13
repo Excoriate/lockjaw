@@ -39,6 +39,28 @@ jobs:
           test "$CODE" = 0
           jq -e '.summary.coverage_complete and .summary.exit_code == 0 and (.findings | length == 0)' "$REPORT"
 
+      - name: Put the guide workflow in an otherwise empty checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/guide/.github/workflows"
+          awk '/^```yaml$/ { emit=1; next } emit && /^```/ { exit } emit' docs/guides/github-action.md > "$RUNNER_TEMP/guide/.github/workflows/lockjaw.yml"
+      - name: Audit the guide exactly as a caller would
+        id: guide
+        uses: ./
+        with:
+          targets: ${{ runner.temp }}/guide
+          format: json
+      - name: Require both declared pins without claiming to have fetched them
+        env:
+          REPORT: ${{ steps.guide.outputs.path }}
+          CODE: ${{ steps.guide.outputs.exit-code }}
+        run: |
+          test "$CODE" = 0
+          jq -e '
+            .summary.coverage_complete and .summary.exit_code == 0 and (.findings | length == 0) and
+            (.dependencies | map(.source) | sort == ["Excoriate/lockjaw", "actions/checkout"]) and
+            all(.dependencies[]; .status == "pin-only" and .commit == null)
+          ' "$REPORT"
+
       # These scans must fail. Check the original outcome and the report.
       - name: Exercise the default gate on Harbor
         id: gate

@@ -8,7 +8,7 @@ import (
 )
 
 const Schema = "lockjaw/report/v1"
-const RulesVersion = "1.0.2"
+const RulesVersion = "1.0.3"
 const ExtractorVersion = "1.0.3"
 
 type Repo struct {

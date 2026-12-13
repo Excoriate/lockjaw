@@ -35,6 +35,15 @@ checks cover. For example, a failed terminal page must keep coverage
 incomplete. Whether a platform adapter detects that failure needs an
 integration test.
 
+## Review saved evidence
+
+The [caller model and review checks](review.md) cover what remains true
+when a reviewer filters results, requests one page, compares revisions or
+inspects a pinned workflow offline. They run in the same gate. A positive
+caller check requires evidence from the whole inventory, even on an empty
+page. To inspect the exact mutation behind a failed control, look up its ID
+in `controls.toml`.
+
 ## Scope selection
 
 The model starts after the scan has selected candidates. The Go test

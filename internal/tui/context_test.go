@@ -12,6 +12,16 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func TestPinOnlyAlongsideCoverageGaps(t *testing.T) {
+	r := sample()
+	r.Dependencies = []model.Dependency{{Status: "pin-only"}, {Status: "resolved"}, {Status: "pin-only"}}
+	m := replay(r)
+	m.Update(tea.WindowSizeMsg{Width: 135, Height: 30})
+	checkView(t, m, "Coverage incomplete", "Discovery gaps", "Analysis gaps", "2 pin-only", "EXIT 4")
+	key(m, 'c')
+	checkView(t, m, "2 pin-only", "access denied")
+}
+
 func TestCoverageReasonsAndHiddenGatesSurviveLayoutChanges(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {111, 31}, {192, 52}} {
 		for _, plain := range []bool{false, true} {

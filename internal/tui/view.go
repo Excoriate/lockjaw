@@ -239,6 +239,12 @@ func (m *screen) contextLine(n report.CoverageCounts, w int) string {
 		}
 		hidden = "  " + hidden
 	}
+	if n.PinOnly > 0 {
+		if len(causes) == 0 {
+			return m.ends(m.label(n.PinNotice(), amber), m.label(hidden, amber), w)
+		}
+		causes = append(causes, fmt.Sprintf("%d pin-only", n.PinOnly))
+	}
 	return m.ends(m.label(strings.Join(causes, " · "), coral), m.label(hidden, amber), w)
 }
 

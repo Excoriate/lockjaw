@@ -1,8 +1,13 @@
 package report
 
-import "github.com/Excoriate/lockjaw/internal/model"
+import (
+	"fmt"
+
+	"github.com/Excoriate/lockjaw/internal/model"
+)
 
 type CoverageCounts struct {
+	PinOnly             int `json:"pin_only,omitempty"`
 	NoInputs            int `json:"no_inputs,omitempty"`
 	Targets             int `json:"targets"`
 	DiscoveryIncomplete int `json:"discovery_incomplete"`
@@ -15,6 +20,11 @@ type CoverageCounts struct {
 
 func Coverage(r model.Report) CoverageCounts {
 	n := CoverageCounts{Targets: len(r.Targets)}
+	for _, d := range r.Dependencies {
+		if d.Status == "pin-only" {
+			n.PinOnly++
+		}
+	}
 	for _, t := range r.Targets {
 		if t.Discovery != "complete" {
 			n.DiscoveryIncomplete++
@@ -39,4 +49,11 @@ func Coverage(r model.Report) CoverageCounts {
 		}
 	}
 	return n
+}
+
+func (n CoverageCounts) PinNotice() string {
+	if n.PinOnly == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Action steps checked by pin only · %d · Code not fetched", n.PinOnly)
 }

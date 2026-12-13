@@ -31,6 +31,12 @@ func referenceName(r extract.Ref, withFile bool) string {
 	return name
 }
 
+// PinnedAction identifies an immutable step declaration. A reusable workflow
+// defines jobs of its own and still needs the target file for coverage.
+func PinnedAction(r extract.Ref) bool {
+	return r.Platform == "gh" && r.Kind == "action" && sha.MatchString(r.Raw)
+}
+
 func refKind(raw string) string {
 	switch {
 	case unresolved(raw):
@@ -92,6 +98,9 @@ func (j *judgment) resolve(r extract.Ref, at extract.At) *extract.Facts {
 		return nil
 	}
 	res := j.idx[r]
+	if res.PinOnly {
+		return nil
+	}
 	if res.Reason != "" || res.Facts == nil || res.Facts.Commit == "" {
 		j.gap(at, "reference", cmp.Or(res.Reason, "consumed revision is unavailable"))
 		if res.Facts == nil || res.Facts.Commit == "" {

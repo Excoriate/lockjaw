@@ -43,10 +43,13 @@ func (p Plan) resolve(ctx context.Context, inv Inventory, reads map[string]obser
 				continue
 			}
 			entry := rules.Resolution{Caller: f.Repo}
-			if f.Repo.Platform == "local" {
-				entry.Reason = "external reference unavailable in offline working tree"
-			} else {
+			switch {
+			case f.Repo.Platform != "local":
 				level = append(level, edge)
+			case rules.PinnedAction(edge) && dependencyPath(edge.File):
+				entry.PinOnly = true
+			default:
+				entry.Reason = "external reference unavailable in offline working tree"
 			}
 			index[edge] = entry
 		}

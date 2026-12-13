@@ -184,6 +184,66 @@ func TestInterruptedQueueRetainsFailedEntries(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+func TestActionPinCoverage(t *testing.T) {
+	const pin = "0123456789abcdef0123456789abcdef01234567"
+	const workflow = ".github/workflows/test.yml"
+	const action = "jobs:\n  test:\n    steps:\n      - uses: team/tools@" + pin + "\n"
+	for _, tc := range []struct {
+		name, body string
+		exit       int
+	}{
+		{"step", action, 0},
+		{"subdirectory", strings.Replace(action, "tools@", "tools/setup@", 1), 0},
+		{"workflow", "jobs:\n  test:\n    uses: team/tools/.github/workflows/test.yml@" + pin, 4},
+		{"missing local action", "jobs:\n  test:\n    steps:\n      - uses: ./missing", 4},
+		{"unsupported path", strings.Replace(action, "tools@", "tools/../other@", 1), 4},
+		{"caller input", strings.Replace(action, "team/tools", "hashicorp/setup-terraform", 1) + "        with:\n          terraform_version: latest\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, workflow)
+			if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			run := Run{Plan: Plan{Targets: targets(t, dir)}, Policy: policy.Policy{Options: model.Options{FailOn: "high"}}}
+			r := run.Execute(t.Context())
+			if r.Stats.Calls != 0 || r.Summary.ExitCode != tc.exit || r.Summary.CoverageComplete != (tc.exit != 4) {
+				t.Fatal(r.Summary, r.Coverage)
+			}
+			if tc.exit == 4 {
+				if len(r.Coverage[0].Gaps) == 0 {
+					t.Fatal("missing gap")
+				}
+				return
+			}
+			if len(r.Dependencies) != 1 || r.Dependencies[0].Status != "pin-only" || r.Dependencies[0].Commit != "" {
+				t.Fatal(r.Dependencies)
+			}
+			if tc.exit == 1 {
+				for _, f := range r.Findings {
+					if f.Rule == "LJ-TMPL-004" && f.Path == workflow && f.Line == 4 && f.Severity == "HIGH" {
+						return
+					}
+				}
+				t.Fatal(r.Findings)
+			}
+		})
+	}
+	t.Run("remote read still required", func(t *testing.T) {
+		s := &repositorySet{rows: []model.Candidate{candidate("caller")}}
+		s.read = func(c model.Candidate, _ string) model.Snapshot {
+			return model.Snapshot{Repo: c.Repo, Commit: "abc", Files: map[string][]byte{workflow: []byte(action)}}
+		}
+		r := remoteRun(t, s, "gh:team").Execute(t.Context())
+		if r.Summary.ExitCode != 4 || r.Summary.CoverageComplete || len(r.Dependencies) != 1 || r.Dependencies[0].Status != "unresolved" {
+			t.Fatal(r.Summary, r.Dependencies)
+		}
+	})
+}
+
 func TestReadWorkingTree(t *testing.T) {
 	dir := t.TempDir()
 	for _, p := range []string{"node_modules/a.tf", ".git/a.tf", ".terraform/a.tf", ".terragrunt-cache/a.tf", "sub/.terraform-version", "notes.txt"} {

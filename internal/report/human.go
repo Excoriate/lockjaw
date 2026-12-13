@@ -29,6 +29,9 @@ func Summary(r model.Report) string {
 	if r.Options.AllowPartial && !r.Summary.CoverageComplete {
 		out.WriteString("Warning  --allow-partial ignores gaps when deciding the exit status.\n")
 	}
+	if notice := n.PinNotice(); notice != "" {
+		fmt.Fprintln(&out, notice)
+	}
 	if n.NoInputs > 0 {
 		fmt.Fprintf(&out, "No supported files  ·  %d of %d repositories read. Check the target.\n", n.NoInputs, n.Complete+n.Partial)
 	}

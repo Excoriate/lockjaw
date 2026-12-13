@@ -63,6 +63,15 @@ direct pins that generated no finding. Require a tag with a qualified
 `summary.exit_code`. A proven mismatch can return 1 on an incomplete scan.
 A matching sample with incomplete coverage returns 4. Check missing and
 unexpected names and unresolved evidence before reporting adoption.
+
+A `pin-only` step declares a full commit SHA. The offline check covers the
+declaration and supported inputs. Count these steps separately. A matching
+declaration alone cannot verify the implementation. Keep the `unknown`
+verdict and exit 4 when reporting a consumer check.
+
+For a rollout, compare both reports with the same rule and extractor versions
+and the same policy. Check the expected roster for omitted forks and skipped
+repositories. Include relevant findings below the gate in the review.
 A lock anywhere in the repository cannot establish which lock reached a job.
 Compare full scans with `lockjaw diff -f json -- before.json after.json`.
 Use matching gates, baselines, trusted exceptions and detector versions. If the command returns 2, report

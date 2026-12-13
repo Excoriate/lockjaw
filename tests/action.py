@@ -79,6 +79,36 @@ class ScanAction(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o077, 0)
             return json.loads(path.read_text())
 
+    def test_guide_workflow_in_caller_checkout(self):
+        guide = (ROOT / "docs/guides/github-action.md").read_text()
+        workflow = guide.split("```yaml\n", 1)[1].split("```", 1)[0]
+        with tempfile.TemporaryDirectory(dir=self.checkout) as source:
+            file = Path(source) / ".github/workflows/lockjaw.yml"
+            file.parent.mkdir(parents=True)
+            file.write_text(workflow)
+            report = self.scan(0, targets=source, fmt="json")
+            self.assertTrue(report["summary"]["coverage_complete"])
+            self.assertFalse(report["findings"])
+            sarif = self.scan(0, targets=source)
+            self.assertEqual(sarif["properties"]["lockjaw"]["pinOnly"], 2)
+            rows = report["dependencies"]
+            self.assertCountEqual([row["source"] for row in rows], ["actions/checkout", "Excoriate/lockjaw"])
+            for row in rows:
+                self.assertEqual(row["status"], "pin-only")
+                self.assertEqual(row["kind"], "action")
+                self.assertRegex(row["ref"], r"^[0-9a-f]{40}$")
+                self.assertNotIn("commit", row)
+
+            (Path(source) / ".terraform-version").write_text("latest\n")
+            gated = self.scan(1, targets=source, fmt="json")
+            self.assertEqual([f["rule"] for f in gated["findings"]], ["LJ-CORE-003"])
+            for ref in ("main", "v4", "abcde12", "${{ inputs.ref }}"):
+                with self.subTest(ref=ref):
+                    file.write_text(workflow.replace(rows[0]["ref"], ref))
+                    partial = self.scan(4, targets=source, fmt="json")
+                    self.assertFalse(partial["summary"]["coverage_complete"])
+                    self.assertIn("reference", {gap["kind"] for gap in partial["coverage"][0]["gaps"]})
+
     def test_gate_scope_preserves_all_rows(self):
         with tempfile.TemporaryDirectory(dir=self.checkout) as source:
             (Path(source) / "pipeline.yml").write_text("steps: []\ncontainer: acme/web:latest\n")

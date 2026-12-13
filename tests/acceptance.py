@@ -471,6 +471,9 @@ class Lockjaw(unittest.TestCase):
             self.assertIn("lockjaw " + cmd, self.call(0, cmd, "--help").stdout.decode())
         for flags in (["--scope", "wrong"], ["--rows-only", "-f", "json"], ["--consumer-of", ""]):
             self.call(2, "view", path, *flags)
+        self.assertIn(b"Without expectations", self.call(0, "consumers", "--help").stdout)
+        self.assertIn(b"pin-only", self.call(0, "explain", "--help").stdout)
+        self.assertIn(b"not fetched", self.call(0, "explain", "pin-only").stdout)
         catalog = json.loads(self.call(0, "rules", "--format", "json").stdout)
         grades = {entry["id"]: entry["severity"] for entry in catalog}
         for f in json.loads(path.read_bytes())["findings"]:

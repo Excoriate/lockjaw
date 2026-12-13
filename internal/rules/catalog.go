@@ -14,9 +14,10 @@ import (
 // Resolution represents only the consumed revision. Facts may be partial, in
 // which case Reason also carries the read failure.
 type Resolution struct {
-	Facts  *extract.Facts
-	Reason string
-	Caller model.Repo
+	Facts   *extract.Facts
+	Reason  string
+	Caller  model.Repo
+	PinOnly bool // Offline action declaration. The implementation was not read.
 }
 type Index map[extract.Ref]Resolution
 

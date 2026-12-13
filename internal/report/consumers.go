@@ -39,6 +39,7 @@ type inventory struct {
 	References        int            `json:"references"`
 	Redacted          int            `json:"redacted_sources"`
 	Unresolved        int            `json:"unresolved"`
+	PinOnly           int            `json:"pin_only,omitempty"`
 	Expected          string         `json:"expect_ref,omitempty"`
 	RefVerdict        string         `json:"ref_verdict,omitempty"`
 	RosterVerdict     string         `json:"roster_verdict,omitempty"`
@@ -130,6 +131,8 @@ func (v *inventory) check(q ConsumerQuery, conflict bool) {
 		v.Reason = "no direct references observed"
 	case v.Redacted > 0:
 		v.Reason = "redacted sources cannot be checked"
+	case v.PinOnly > 0 && v.PinOnly == v.Unresolved && v.Mismatches == 0 && q.ExpectRef != "":
+		v.Reason = "Declared refs match. Action code was not fetched. Use a remote scan to verify the revision."
 	case v.Unresolved > 0 || v.RefVerdict == "unknown":
 		v.Reason = "some references could not be verified"
 	case !v.Summary.CoverageComplete:
@@ -275,7 +278,7 @@ func inventoryFor(r model.Report, q ConsumerQuery) (inventory, error) {
 			return v, errors.New("invalid default ref on saved dependency")
 		}
 		c, ok := ledger[d.Repo]
-		if !ok || d.Line < 1 || d.Path == "" || d.Source == "" || !slices.Contains([]string{"resolved", "incomplete", "unresolved"}, d.Status) || d.Status == "resolved" && d.Commit == "" {
+		if !ok || d.Line < 1 || d.Path == "" || d.Source == "" || !slices.Contains([]string{"resolved", "incomplete", "unresolved", "pin-only"}, d.Status) || d.Status == "resolved" && d.Commit == "" {
 			return v, errors.New("dependency has no matching caller or resolution evidence")
 		}
 		repo := d.Repo.Label()
@@ -294,6 +297,9 @@ func inventoryFor(r model.Report, q ConsumerQuery) (inventory, error) {
 			if d.Path != "[redacted]" && effective != "" && effective != "[redacted]" {
 				conflict = true
 			}
+		}
+		if d.Status == "pin-only" {
+			v.PinOnly++
 		}
 		if d.Status != "resolved" {
 			v.Unresolved++
@@ -353,6 +359,9 @@ func Consumers(r model.Report, q ConsumerQuery, asJSON bool) ([]byte, int, error
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "Direct consumers of %s\n%d repositories  ·  %d references  ·  %d unresolved\n", Text(v.Source), v.Repositories, v.References, v.Unresolved)
+	if v.PinOnly > 0 {
+		fmt.Fprintf(&out, "Pin-only references  %d included in unresolved. Action code was not fetched.\n", v.PinOnly)
+	}
 	if v.References == 0 {
 		out.WriteString("No direct reference observed. Check --of and the scanned scope. This cannot prove absence.\n")
 	}
