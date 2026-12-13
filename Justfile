@@ -153,3 +153,9 @@ record: build
 [group("check")]
 test-policy:
     go test -mod=readonly -count=1 ./internal/policy ./internal/rules ./verification
+
+# Regenerate native editor rules using an installed codebase-harness
+[group("develop")]
+agent-rules harness:
+    python3 "$1/scripts/dedup-generate-rule-wrappers.py" generate "$PWD"
+    python3 "$1/scripts/dedup-generate-rule-wrappers.py" check "$PWD"

@@ -28,3 +28,33 @@ __pycache__/
 !/.ai/harness/context/REPOMIX-HANDOFF.md
 /.ai/harness/hooks/agent-registry.sh
 /.ai/harness/state/rule-load-plan.json
+
+# Reports in the getting-started examples may contain private repository data.
+/audit.html
+/audit.json
+/audit.yaml
+/audit.tsv
+/audit.csv
+/audit.sarif
+/fleet.html
+/fleet.json
+
+# Generated maintainer clients stay local. Keep the shared harness and
+# the restrictive Claude settings in version control.
+/.agents/rules/
+/.claude/agents/.gitkeep
+/.claude/rules/
+/.claude/skills/cbharness-*/
+/.codex/agents/.gitkeep
+/.codex/skills/cbharness-*/
+/.cursor/agents/.gitkeep
+/.cursor/hooks.json
+/.cursor/rules/
+/.cursor/skills/cbharness-*/
+/.omp/agents/.gitkeep
+/.omp/rules/
+/.omp/skills/cbharness-*/
+/.opencode/agents/.gitkeep
+/.opencode/skills/cbharness-*/
+/.pi/settings.json
+/.pi/skills/cbharness-*/

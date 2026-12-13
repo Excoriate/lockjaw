@@ -54,3 +54,22 @@ On a Unix terminal with Python 3.11+ and asciinema agg 1.9 available, run
 `just record`. It builds the CLI, drives the sample in a temporary directory
 and saves a cast in `bin` and a GIF in `docs/assets`. Check the first and last
 frames, the output path and the absence of private data before committing.
+
+## Maintainer instructions
+
+The shared rules and two maintainer procedures live in
+[.ai/harness](../../.ai/harness/AGENTS.md). Read them directly or start
+with [AGENTS.md](../../AGENTS.md). Native editor copies are optional.
+With a trusted installation of the codebase-harness skill, use
+`just agent-rules "$HOME/.agents/skills/codebase-harness"` in a clean
+checkout to generate and check the rule wrappers. The command can update
+generated Copilot instructions. Review the diff before committing.
+It installs no startup hooks. The [CLI skills](agents.md) work independently.
+
+## Review a dependency change
+
+The formal correspondence includes the Go module files. Even an update that
+changes no policy can report `correspondence-stale`. Review the dependency,
+the checksums and the policy mapping. Follow [the lock review](../../verification/README.md#investigate-a-failure)
+and include the refreshed evidence with the change. Avoid automatically
+approving a lock refresh from a dependency bot.
