@@ -38,11 +38,13 @@ jobs:
       - run: just --fmt --check
       - run: go mod verify
       - run: go mod tidy -diff
-      - run: files=$(gofmt -l cmd internal verification) && test -z "$files"
+      - run: files=$(gofmt -l cmd internal skills verification) && test -z "$files"
       - run: go vet -mod=readonly ./...
       - run: go test -mod=readonly -race -count=1 -shuffle=on ./...
       - run: CGO_ENABLED=0 go build -mod=readonly -trimpath -o bin/lockjaw ./cmd/lockjaw
       - run: python3 -W error tests/acceptance.py bin/lockjaw
+      - run: python3 -W error tests/examples.py bin/lockjaw
+      - run: python3 -W error tests/action.py
 
   analysis:
     name: Lint, workflow checks and Go advisories
@@ -61,6 +63,7 @@ jobs:
       - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
       - run: golangci-lint config verify
       - run: golangci-lint run ./...
+      - run: just deadcode
       - run: just security
 
   outcome:

@@ -40,7 +40,7 @@ fmt-check:
     just --fmt --check
     go mod verify
     go mod tidy -diff
-    files=$(gofmt -l cmd internal verification) && test -z "$files"
+    files=$(gofmt -l cmd internal skills verification) && test -z "$files"
 
 [private]
 lint-config:
@@ -76,6 +76,24 @@ coverage: coverage-profile
 acceptance: build
     python3 -W error tests/acceptance.py bin/lockjaw
 
+# Test all sample trees and their intended findings
+[group("check")]
+examples: build
+    python3 -W error tests/examples.py bin/lockjaw
+
+# Run the composite action against a separate caller workspace
+[group("check")]
+action-test: build
+    python3 -W error tests/action.py
+
+# Fail if any Go function is unreachable from the shipped executable
+[group("check")]
+deadcode:
+    mkdir -p bin
+    go run golang.org/x/tools/cmd/deadcode@v0.48.0 ./... > bin/deadcode.txt
+    cat bin/deadcode.txt
+    test ! -s bin/deadcode.txt
+
 # Model-check the outcome laws and exercise negative controls
 [group("check")]
 formal:
@@ -98,7 +116,7 @@ ci: fmt-check vet lint test build
 
 # Run the full local verification suite
 [group("check")]
-verify: ci acceptance formal security
+verify: ci acceptance examples action-test deadcode formal security
 
 # Install the current checkout into GOBIN or GOPATH/bin
 [group("package")]
@@ -130,3 +148,8 @@ docker-run: docker-build
 [group("develop")]
 record: build
     python3 tools/demo.py
+
+# Check grading, gates and the Go laws without starting HTTP test servers
+[group("check")]
+test-policy:
+    go test -mod=readonly -count=1 ./internal/policy ./internal/rules ./verification

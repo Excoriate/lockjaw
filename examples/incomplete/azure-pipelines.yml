@@ -1,0 +1,5 @@
+trigger: none
+steps:
+  - bash: cp infra/*.tf stage/
+  - bash: terraform init -upgrade
+    workingDirectory: $(DEPLOY_DIRECTORY)

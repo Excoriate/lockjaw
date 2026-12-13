@@ -1,0 +1,97 @@
+name: Public installs
+on:
+  workflow_dispatch:
+  # Both repositories must be available before testing the public install paths.
+  schedule:
+    - cron: '22 7 * * 2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-installs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.repository == 'Excoriate/lockjaw' && github.ref == 'refs/heads/main'
+    name: Installation (${{ matrix.method }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - method: go
+            os: ubuntu-24.04
+          - method: curl
+            os: ubuntu-24.04
+          - method: brew
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.method != 'brew'
+        with:
+          go-version: '1.27.5'
+      - name: Install outside the checkout
+        env:
+          METHOD: ${{ matrix.method }}
+          GONOPROXY: github.com/Excoriate/lockjaw
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          export GOBIN="$RUNNER_TEMP/bin"
+          case "$METHOD" in
+            go) go install "github.com/Excoriate/lockjaw/cmd/lockjaw@$GITHUB_SHA" ;;
+            curl)
+              curl -fsSL --proto '=https' --proto-redir '=https' \
+                "https://raw.githubusercontent.com/Excoriate/lockjaw/$GITHUB_SHA/install.sh" -o install.sh
+              cmp "$GITHUB_WORKSPACE/install.sh" install.sh
+              LOCKJAW_REF="$GITHUB_SHA" LOCKJAW_BIN_DIR="$GOBIN" sh install.sh
+              ;;
+            brew)
+              brew tap Excoriate/tap
+              if brew help trust >/dev/null 2>&1; then
+                brew trust --formula excoriate/tap/lockjaw
+              fi
+              brew install Excoriate/tap/lockjaw
+              brew test Excoriate/tap/lockjaw
+              GOBIN="$(brew --prefix lockjaw)/bin"
+              ;;
+            *) exit 2 ;;
+          esac
+          "$GOBIN/lockjaw" version
+          "$GOBIN/lockjaw" skills list --format json | jq -e 'index("lockjaw-audit") and index("lockjaw-triage")'
+          "$GOBIN/lockjaw" skills install "$RUNNER_TEMP/skills"
+          for name in lockjaw-audit lockjaw-triage; do
+            "$GOBIN/lockjaw" skills show "$name" | cmp - "$RUNNER_TEMP/skills/$name/SKILL.md"
+          done
+          code=0
+          "$GOBIN/lockjaw" scan "$GITHUB_WORKSPACE/examples/harbor" -f json -o smoke.json || code=$?
+          test "$code" = 1
+          jq -e '.summary | .coverage_complete and .exit_code == 1 and .by_severity.HIGH == 6' smoke.json
+
+  consumer:
+    if: github.repository == 'Excoriate/lockjaw' && github.ref == 'refs/heads/main'
+    name: Pinned action consumer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Create an independent caller
+        run: |
+          mkdir consumer
+          echo latest > consumer/.terraform-version
+      - uses: Excoriate/lockjaw@d5707e77acb31a573d94208a12ee49d7ad66e42f
+        id: audit
+        with:
+          targets: consumer
+          format: json
+          fail-on: none
+      - name: Confirm that the caller owns the findings
+        env:
+          REPORT: ${{ steps.audit.outputs.path }}
+        run: jq -e '.summary.coverage_complete and .summary.exit_code == 0 and (.findings | map(.rule) == ["LJ-CORE-003"])' "$REPORT"

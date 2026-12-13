@@ -46,3 +46,22 @@ the archive hashes and image digest, then test the binaries outside the
 checkout. Confirm version and commit, run Harbor, verify both terminal and
 machine output and review the tap formula in its own repository. Record any
 missing platform test in the release notes.
+
+## Confirm Homebrew promotion
+
+The [tap workflow](https://github.com/Excoriate/homebrew-tap/actions/workflows/lockjaw.yml)
+checks for a newer stable release every six hours and accepts manual runs.
+It checks provenance for four macOS and Linux archives against this repository,
+the release workflow, tag, commit, asset name and digest. It exercises the
+proposed formula on macOS and Linux before updating the tap. Only the tap
+workflow needs write access to that repository. Inspect its run and test the
+installed version before announcing availability.
+
+## List the action
+
+The root `action.yml` is the same composite action used by CI. Before listing
+it, verify the name is available and test a workflow pinned to the final
+commit from a separate consumer. A maintainer can then review the
+[Marketplace requirements](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/publish-in-github-marketplace),
+accept the terms and select the listing when editing the approved release.
+Publishing an archive alone does not list the action.

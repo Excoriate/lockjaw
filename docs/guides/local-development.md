@@ -21,9 +21,13 @@ into your configured Go binary directory, run `just install`.
 | --- | --- |
 | `just ci` | Formatting, module integrity, vet, lint, race tests and build |
 | `just acceptance` | Run the compiled executable through pipes, files and a terminal |
+| `just examples` | Check the published examples and their rule and severity counts |
+| `just action-test` | Exercise the composite action from a separate caller directory |
+| `just test-policy` | Run policy, grading and Go law tests without local HTTP servers |
+| `just deadcode` | Find Go functions unreachable from the shipped executable |
 | `just formal` | Check the finite outcome model, witnesses, Go laws and controls |
 | `just security` | Check reachable Go advisories and workflow syntax |
-| `just verify` | Run all four groups above |
+| `just verify` | Run the CI, acceptance, examples, action, dead-code, formal and security checks |
 | `just coverage` | Write a coverage profile and list function coverage |
 | `just docker-run` | Build and run the [container example](docker.md) |
 | `just snapshot` | Build local archives with GoReleaser 2.20.6 and Syft 1.57.2 |

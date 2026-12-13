@@ -1,0 +1,10 @@
+name: Check the hosted workspace
+on: workflow_dispatch
+env:
+  TF_CLOUD_ORGANIZATION: example-team
+  TF_TOKEN_app_terraform_io: ${{ secrets.TF_TOKEN_app_terraform_io }}
+jobs:
+  workspace:
+    runs-on: ubuntu-latest
+    steps:
+      - run: terraform -chdir=cloud workspace show

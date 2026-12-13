@@ -1,0 +1,9 @@
+parameters:
+  - name: terraformVersion
+    type: string
+steps:
+  - task: TerraformInstaller@1
+    inputs:
+      terraformVersion: ${{ parameters.terraformVersion }}
+  - bash: terraform init
+    workingDirectory: infra

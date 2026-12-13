@@ -94,6 +94,22 @@ class Lockjaw(unittest.TestCase):
                 self.assertEqual(row["exported_count"], "0")
                 self.assertEqual(row["gating"], count)
 
+    def test_agent_skills_and_documented_scan(self):
+        names = json.loads(self.call(0, "skills", "list", "--format", "json").stdout)
+        directory = self.home / "skills"
+        self.call(0, "skills", "install", directory)
+        self.call(0, "skills", "install", directory)
+        for name in names:
+            body = self.call(0, "skills", "show", name).stdout
+            self.assertEqual((directory / name / "SKILL.md").read_bytes(), body)
+        self.call(2, "skills", "show", "../invalid")
+        self.call(2, "skills", "install")
+        self.call(5, "skills", "install", self.save_harbor())
+        result = self.call(1, "scan", "--no-tui", "--no-cache", "--format", "json", "--", HARBOR)
+        self.assertEqual(json.loads(result.stdout)["summary"]["gating"], 6)
+        saved = self.call(1, "view", "--no-tui", "--format", "json", "--", self.home / "scan.json")
+        self.assertEqual(json.loads(saved.stdout)["summary"]["gating"], 6)
+
     def test_partial_read_preserves_findings_and_never_replaces_baseline(self):
         clean = self.scan(0, self.work)
         self.assertTrue(clean["summary"]["coverage_complete"])

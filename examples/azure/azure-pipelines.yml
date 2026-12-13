@@ -1,0 +1,18 @@
+trigger: none
+resources:
+  containers:
+    - container: builder
+      image: registry.example.org/platform/runner:4.2
+variables:
+  - template: templates/variables.yml
+jobs:
+  - job: preview
+    container: builder
+    steps:
+      - template: templates/init.yml
+        parameters:
+          terraformVersion: $(terraformVersion)
+  - job: validate
+    steps:
+      # Deliberately omit the required version.
+      - template: templates/init.yml

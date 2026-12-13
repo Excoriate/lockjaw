@@ -1,0 +1,9 @@
+{
+  "packageRules": [
+    {
+      "matchManagers": ["terraform"],
+      "minimumReleaseAge": "7 days",
+      "automerge": true
+    }
+  ]
+}

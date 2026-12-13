@@ -1,0 +1,14 @@
+trigger: none
+resources:
+  repositories:
+    - repository: shared
+      type: git
+      name: Platform/Build
+      ref: refs/heads/main
+    - repository: inventory
+      type: git
+      name: Platform/Inventory
+      ref: refs/tags/v2
+steps:
+  - checkout: inventory
+  - template: templates/init.yml@shared

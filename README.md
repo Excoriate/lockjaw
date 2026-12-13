@@ -1,3 +1,5 @@
+![Lockjaw terminal showing a provider upgrade in Harbor](docs/assets/lockjaw.svg)
+
 # Lockjaw
 
 **What can change the next time CI runs `terraform init`?**
@@ -6,7 +8,7 @@ Lockjaw traces version constraints, provider locks, shared workflows and contain
 images back to the jobs that use them. Platform teams can check a working tree
 offline or audit repositories across GitHub and Azure DevOps from one terminal.
 
-**Source preview** · [First scan](docs/guides/getting-started.md) · [Incident review](docs/guides/incident-response.md) · [Verification](verification/README.md) · [MIT](LICENSE)
+**Source preview** · [First scan](docs/guides/getting-started.md) · [Examples](examples/README.md) · [GitHub Action](docs/guides/github-action.md) · [Agent skills](docs/guides/agents.md) · [MIT](LICENSE)
 
 ```sh
 lockjaw scan .
@@ -18,6 +20,21 @@ In this example, a workflow runs `terraform init -upgrade`. Select the finding t
 see which directory it touches, where the version came from and what to change.
 Press **c** to see what Lockjaw could read. The gate stays visible even when
 you filter the list down to one finding.
+
+## Why Lockjaw exists
+
+In [HCSEC-2026-64](https://discuss.hashicorp.com/t/78844), HashiCorp reported
+malicious activity in its CI systems and unauthorized access affecting a
+subset of HCP Terraform customers. Its December 11 update reported direct
+customer notifications. HashiCorp found no evidence that published product
+releases had been compromised.
+
+During an incident, a list of version numbers leaves two questions open.
+**Which jobs can silently select a different version? Which repositories
+could we actually inspect?** Lockjaw connects a workflow or pipeline to its
+installer, working directory, lock file and image. It also flags possible
+HCP Terraform use. Check actual run history and customer notices before
+drawing conclusions about impact. [Walk through an incident review](docs/guides/incident-response.md).
 
 ## Install
 
@@ -66,6 +83,22 @@ Discovery reflects the token's visibility. Use [an expected inventory](docs/guid
 to catch a missing repository. Remote scans read source into a private local cache.
 Use `--no-cache` to avoid saving those inputs.
 
+## Use it with your team
+
+**GitHub Actions.** The [composite action](docs/guides/github-action.md)
+scans a checkout, enforces the gate and leaves a report on the runner.
+The guide includes a workflow pinned to a full commit and shows how to
+read its outputs when the gate fails.
+
+**Agents.** Run `lockjaw skills list` to see the built-in audit and triage
+skills. [Install them](docs/guides/agents.md) to let an agent run a scoped
+audit or interpret a saved report without fetching code again.
+
+**Examples.** Compare [pinned Terraform](examples/pinned/) with
+[an outdated lock](examples/terraform/), trace a [Docker build](examples/containers/)
+or try a [Terragrunt unit](examples/terragrunt/). The [example guide](examples/README.md)
+lists expected findings and exit codes for all eleven trees.
+
 ## What gets checked
 
 | Question | Evidence |
@@ -77,8 +110,7 @@ Use `--no-cache` to avoid saving those inputs.
 
 Run `lockjaw rules` for the installed catalog or `lockjaw explain LJ-PROV-006`
 to inspect a rule. Lockjaw reads configuration without executing the scanned
-code. It cannot establish which bytes ran in a historical build or whether a
-tenant was affected by [HCSEC-2026-64](https://discuss.hashicorp.com/t/78844).
+code. It cannot establish which bytes ran in a historical build.
 
 ## Where it fits
 
@@ -94,8 +126,7 @@ tenant was affected by [HCSEC-2026-64](https://discuss.hashicorp.com/t/78844).
 ## Work on Lockjaw
 
 Run `just demo` to explore Harbor with the gate disabled, `just record` to
-rebuild the recording, or
-`just verify` for the local test and verification suites. Start with the
+rebuild the recording, or `just verify` for the local test and verification suites. Start with the
 [development guide](docs/guides/local-development.md). Read the
 [contribution guide](CONTRIBUTING.md) before proposing a rule and use
 [private reporting](SECURITY.md) for security issues.

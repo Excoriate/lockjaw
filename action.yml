@@ -1,8 +1,13 @@
-name: Lockjaw scan
-description: Check Terraform pins and leave a fresh report on the runner. Upload is a separate step.
+name: Lockjaw Terraform Pin Audit
+author: Excoriate
+description: Audit Terraform and provider versions across code and CI. Gate on severity and keep reports on the runner.
+branding:
+  icon: shield
+  color: blue
+
 inputs:
   targets:
-    description: One directory, gh:owner/repo or ado:org/project per line.
+    description: One directory, gh:owner/repo or ado:org/project per line. Set ADO_TOKEN in the step environment for Azure DevOps.
     required: false
     default: .
   fail-on:
@@ -33,12 +38,18 @@ runs:
   using: composite
   steps:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      env:
+        ADO_TOKEN: ''
+        GITHUB_TOKEN: ''
       with:
         go-version: '1.27.5'
         cache: false
     - id: build
       shell: bash
       env:
+        ADO_TOKEN: ''
+        GITHUB_TOKEN: ''
+        GOFLAGS: ''
         GOENV: 'off'
         GOWORK: 'off'
         GOTOOLCHAIN: local
@@ -60,6 +71,7 @@ runs:
         BASELINE: ${{ inputs.baseline }}
         OUTPUT: ${{ inputs.output }}
         GITHUB_TOKEN: ${{ inputs.token }}
+        ADO_TOKEN: ${{ env.ADO_TOKEN }}
       run: |
         set -euo pipefail
         published=false
@@ -76,13 +88,19 @@ runs:
           fi
         fi
 
-        [[ "$FORMAT" =~ ^[a-z]+$ ]] || exit 2
+        if [[ ! "$FORMAT" =~ ^[a-z]+$ ]]; then
+          echo "Choose a report format such as sarif or json." >&2
+          exit 2
+        fi
         report="$WORK/report.$FORMAT"
         args=(scan --quiet --no-cache --no-tui --allow-partial=false --fail-on="$FAIL_ON" --format="$FORMAT" -o "$report")
         if [[ -n "$BASELINE" ]]; then args+=(--baseline="$BASELINE"); fi
         args+=(--)
         while IFS= read -r target; do
-          if [[ "$target" == -* || "$target" == @* ]]; then exit 2; fi
+          if [[ "$target" == -* || "$target" == @* ]]; then
+            echo "Pass one target per line. Prefix relative directories with ./ to disambiguate them." >&2
+            exit 2
+          fi
           if [[ -n "$target" ]]; then args+=("$target"); fi
         done <<< "$TARGETS"
 

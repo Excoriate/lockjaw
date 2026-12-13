@@ -1,0 +1,7 @@
+services:
+  cache:
+    image: redis:latest
+  discovery:
+    image: hashicorp/consul:1.19
+  metrics:
+    image: prom/prometheus:v2.55.1

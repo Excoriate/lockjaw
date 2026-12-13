@@ -14,6 +14,7 @@ import (
 	"github.com/Excoriate/lockjaw/internal/extract"
 	"github.com/Excoriate/lockjaw/internal/model"
 	"github.com/Excoriate/lockjaw/internal/policy"
+	"github.com/Excoriate/lockjaw/internal/registry"
 	"github.com/Excoriate/lockjaw/internal/source"
 	"github.com/Excoriate/lockjaw/internal/target"
 )
@@ -241,5 +242,37 @@ func TestOnlyConsumedDependencyPathsAreTraversed(t *testing.T) {
 	got := consumedRefs(&f, extract.Ref{Kind: "module", File: "root"})
 	if len(got) != 1 || got[0].Path != "lib/main.tf" {
 		t.Fatal(got)
+	}
+}
+
+func TestUnsupportedRegistryLeavesAnalysisIncomplete(t *testing.T) {
+	dir := t.TempDir()
+	lock := []byte(`provider "private.example/hashicorp/azurerm" { version = "1.1.0" }`)
+	if err := os.WriteFile(filepath.Join(dir, ".terraform.lock.hcl"), lock, 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := Run{
+		Plan:   Plan{Targets: targets(t, dir)},
+		Policy: policy.Policy{Options: model.Options{FailOn: "high"}},
+	}
+	if r := run.Execute(t.Context()); !r.Summary.CoverageComplete || r.Summary.ExitCode != 0 {
+		t.Fatalf("ordinary pin audit: %+v", r)
+	}
+
+	window, err := registry.Parse("hashicorp:2026-12-04..2026-12-08")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Registry = registry.New(window, nil)
+	r := run.Execute(t.Context())
+	if r.Stats.Calls != 0 || r.Summary.CoverageComplete || r.Summary.Gating != 0 || r.Summary.ExitCode != 4 {
+		t.Fatalf("publish date unavailable: %+v", r)
+	}
+	if len(r.Findings) != 1 || r.Findings[0].Rule != "LJ-WIN-003" || len(r.Coverage) != 1 {
+		t.Fatalf("missing window evidence: %+v", r)
+	}
+	c := r.Coverage[0]
+	if c.Read != "complete" || c.Analysis != "incomplete" || len(c.Gaps) != 1 || c.Gaps[0].Kind != "registry" {
+		t.Fatalf("wrong coverage: %+v", c)
 	}
 }

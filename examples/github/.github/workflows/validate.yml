@@ -1,0 +1,10 @@
+name: Check the module
+on: workflow_call
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    services:
+      vault:
+        image: hashicorp/vault:latest
+    steps:
+      - run: pre-commit run --all-files

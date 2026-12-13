@@ -1,0 +1,12 @@
+name: Plan using shared tools
+on: workflow_dispatch
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.9"
+      - uses: hashicorp/tfc-workflows-github/actions/create-run@v1
+  preview:
+    uses: example/platform/.github/workflows/plan.yml@main

@@ -33,6 +33,7 @@ const help = `lockjaw   ·   Terraform pinning audit
   baseline create FILE TARGET...    Record accepted findings explicitly
   baseline show FILE                Inspect the recorded severity ceilings
   cache path | prune                Locate or remove cached inputs
+  skills list | show | install      Inspect or install the bundled agent skills
   version [--format json]           Show build and detector versions
 
 For remote scans set ADO_TOKEN or GITHUB_TOKEN for the selected provider.
@@ -82,6 +83,9 @@ func Main(args []string) int {
 	}
 	cmd, rest := args[0], args[1:]
 	if slices.Contains(rest, "--help") || slices.Contains(rest, "-h") {
+		if cmd == "skills" {
+			return text(skillUsage)
+		}
 		if cmd != "scan" && cmd != "view" {
 			return text(help)
 		}
@@ -89,6 +93,8 @@ func Main(args []string) int {
 	}
 	jsonFlag := slices.Equal(rest, []string{"--format", "json"}) || slices.Equal(rest, []string{"--format=json"})
 	switch cmd {
+	case "skills":
+		return skillCommand(rest)
 	case "version", "--version":
 		v := version()
 		if jsonFlag {
