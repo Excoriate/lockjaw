@@ -33,8 +33,8 @@ For a CLI without a local Go build, open a successful manual
 [Public installs run](https://github.com/Excoriate/lockjaw/actions/workflows/install.yml).
 Check the full source commit before downloading its `lockjaw-preview` artifact.
 GitHub requires sign-in for these short-lived downloads. For example, on
-Apple silicon, set `RUN` to the run number in the URL and `SHA` to the full
-reviewed revision. Use an empty directory.
+Apple silicon, set `RUN` to the run ID after `/actions/runs/` in the URL.
+Set `SHA` to the full commit hash you reviewed. Use an empty directory.
 
 ```sh
 gh run download "$RUN" -R Excoriate/lockjaw -n lockjaw-preview

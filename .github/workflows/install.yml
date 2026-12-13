@@ -130,15 +130,23 @@ jobs:
           set -euo pipefail
           go mod download
           go mod verify
-          mkdir preview
+          # A previous binary in the checkout makes Go mark later builds as modified.
+          out="$RUNNER_TEMP/preview"
+          mkdir "$out"
           for os in linux darwin windows; do
             suffix=''
             if [[ "$os" == windows ]]; then suffix=.exe; fi
             for arch in amd64 arm64; do
               GOOS="$os" GOARCH="$arch" GOPROXY=off go build -mod=readonly -trimpath -buildvcs=true \
-                -o "preview/lockjaw-$os-$arch$suffix" ./cmd/lockjaw
+                -o "$out/lockjaw-$os-$arch$suffix" ./cmd/lockjaw
             done
           done
+          go version -m -json "$out"/lockjaw-* | jq -se --arg sha "$GITHUB_SHA" '
+            length == 6 and all(.[];
+              (.Settings | from_entries) |
+              .["vcs.revision"] == $sha and .["vcs.modified"] == "false"
+            )'
+          mv "$out" preview
           cd preview
           ./lockjaw-linux-amd64 version --format json | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'
           ./lockjaw-linux-amd64 scan ../examples/pinned --no-cache -f json | jq -e '.summary.coverage_complete'
@@ -154,3 +162,40 @@ jobs:
           path: preview/
           if-no-files-found: error
           retention-days: 14
+
+  native:
+    name: Run preview (${{ matrix.binary }})
+    needs: preview
+    permissions: {}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, binary: lockjaw-linux-amd64}
+          - {os: ubuntu-24.04-arm, binary: lockjaw-linux-arm64}
+          - {os: macos-15-intel, binary: lockjaw-darwin-amd64}
+          - {os: macos-15, binary: lockjaw-darwin-arm64}
+          - {os: windows-2025, binary: lockjaw-windows-amd64.exe}
+          - {os: windows-11-arm, binary: lockjaw-windows-arm64.exe}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lockjaw-preview
+          digest-mismatch: error
+      - name: Check the downloaded binary and gate
+        shell: bash
+        env:
+          BINARY: ${{ matrix.binary }}
+        run: |
+          set -euo pipefail
+          chmod +x "$BINARY"
+          "./$BINARY" version -f json | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'
+          mkdir fixture
+          echo latest > fixture/.terraform-version
+          code=0
+          "./$BINARY" scan fixture --no-cache -f json -o report.json || code=$?
+          test "$code" = 1
+          jq -e '.summary.coverage_complete and .summary.exit_code == 1 and
+            (.findings | map(.rule) == ["LJ-CORE-003"])' report.json
