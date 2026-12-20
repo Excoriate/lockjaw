@@ -3,7 +3,7 @@ module github.com/Excoriate/lockjaw
 go 1.27.0
 
 require (
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/hashicorp/go-version v1.9.0
